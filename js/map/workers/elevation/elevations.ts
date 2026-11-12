@@ -1,6 +1,5 @@
-import { WorkerPool } from 'external/dev_april_corgi+/js/common/worker_pool';
-
 import { Vec2 } from '../../common/types';
+import { PoolClient, sharedPool } from '../client_pool';
 
 import {
   Request,
@@ -17,13 +16,16 @@ import { GradeLimits } from './terrain_router';
 /** Looks up elevations in a worker, which fetches and decodes the DEM tiles it needs. */
 export class Elevations {
 
-  private readonly worker: WorkerPool<Request, Response>;
+  private readonly worker: PoolClient<undefined, Request, Response>;
   // Resolvers for the requests in flight, by id
   private readonly pending: Map<number, (response: Response) => void>;
   private requestCount: number;
 
   constructor() {
-    this.worker = new WorkerPool(new URL('elevation_sampler_worker.js', import.meta.url).href, 1);
+    this.worker =
+        sharedPool<undefined, Request, Response>(
+            new URL('elevation_sampler_worker.js', import.meta.url).href, /* count= */ 1)
+            .connect(undefined);
     this.pending = new Map();
     this.requestCount = 0;
 
@@ -82,7 +84,7 @@ export class Elevations {
           resolve(response as R);
         }
       });
-      this.worker.post(request(id));
+      this.worker.broadcast(request(id));
     });
   }
 }

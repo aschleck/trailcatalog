@@ -3,6 +3,7 @@ import { checkExhaustive } from 'external/dev_april_corgi+/js/common/asserts';
 
 import { Vec2 } from '../../common/types';
 
+import { serveClients } from '../client_pool';
 import { BASE_ZOOM, fetchTerrarium, MAX_ZOOM, TILE_SIZE } from '../raster/terrarium';
 import { getSunlight } from './sunlight';
 import { GradeLimits, routeOverTerrain, simplifyCells } from './terrain_router';
@@ -560,28 +561,28 @@ class TileGrid {
 }
 
 // Answers requests one at a time, in order, so that tiles a request loads are cached for the next.
-let queue = Promise.resolve();
-const post = (self as any).postMessage.bind(self);
-const sampler = new ElevationSampler(post);
-self.onmessage = e => {
-  const request = e.data as Request;
-  if (request.kind === 'sr') {
-    sampler.received(request);
-  }
-  queue = queue.then(() => {
-    if (request.kind === 'rr') {
-      return sampler.route(request);
-    } else if (request.kind === 'sr') {
-      return sampler.sample(request);
-    } else if (request.kind === 'lr') {
-      return sampler.shade(request);
-    } else if (request.kind === 'tr') {
-      return sampler.trace(request);
-    } else {
-      throw checkExhaustive(request);
+serveClients<undefined, Request, Response>((init, emit) => {
+  const sampler = new ElevationSampler(emit);
+  let queue = Promise.resolve();
+  return request => {
+    if (request.kind === 'sr') {
+      sampler.received(request);
     }
-  }).catch(e => {
-    console.error(e);
-    post({kind: 'error', id: request.id});
-  });
-};
+    queue = queue.then(() => {
+      if (request.kind === 'rr') {
+        return sampler.route(request);
+      } else if (request.kind === 'sr') {
+        return sampler.sample(request);
+      } else if (request.kind === 'lr') {
+        return sampler.shade(request);
+      } else if (request.kind === 'tr') {
+        return sampler.trace(request);
+      } else {
+        throw checkExhaustive(request);
+      }
+    }).catch(e => {
+      console.error(e);
+      emit({kind: 'error', id: request.id});
+    });
+  };
+});
