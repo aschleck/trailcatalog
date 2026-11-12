@@ -1,16 +1,15 @@
-import { readCookie, writeCookie } from 'js/cookies/cookies';
+import { readPreferences, updatePreferences } from 'js/cookies/cookies';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const ZONE_CHOICE_COOKIE = 'time_zone';
 
 export type ZoneChoice = 'device'|'map';
 
 export function readZoneChoice(): ZoneChoice {
-  return readCookie(ZONE_CHOICE_COOKIE) === 'map' ? 'map' : 'device';
+  return readPreferences().timeZone === 'map' ? 'map' : 'device';
 }
 
 export function writeZoneChoice(choice: ZoneChoice): void {
-  writeCookie(ZONE_CHOICE_COOKIE, choice);
+  updatePreferences({timeZone: choice});
 }
 
 // A tzdb id, or undefined for the device's zone

@@ -2,7 +2,7 @@ import * as corgi from 'external/dev_april_corgi+/js/corgi';
 import { Controller, Response } from 'external/dev_april_corgi+/js/corgi/controller';
 import { EmptyDeps } from 'external/dev_april_corgi+/js/corgi/deps';
 
-import { readCookie, writeCookie } from 'js/cookies/cookies';
+import { readPreferences, updatePreferences } from 'js/cookies/cookies';
 
 import { Chevron } from './tree_rows';
 
@@ -89,13 +89,13 @@ export function SidebarSection(
       controls?: Children;
       label: string;
       open?: boolean;
-      // The key in SidebarCookie#sections to remember whether the section is open under, which then
+      // The key in getRememberedSections to remember whether the section is open under, which then
       // wins over open
       persist?: string;
     },
     inState: SectionState|undefined,
     updateState: (newState: SectionState) => void) {
-  const remembered = persist ? readSidebarCookie().sections?.[persist] : undefined;
+  const remembered = persist ? getRememberedSections()[persist] : undefined;
   const state = inState ?? {open: remembered ?? open ?? true};
   return (
     <div
@@ -144,36 +144,17 @@ class SidebarSectionController
     this.updateState({open});
     const persist = this.persist;
     if (persist) {
-      const cookie = readSidebarCookie();
-      writeSidebarCookie({...cookie, sections: {...cookie.sections, [persist]: open}});
+      updatePreferences({sidebarSections: {...getRememberedSections(), [persist]: open}});
     }
   }
 }
 
-const SIDEBAR_COOKIE = 'sidebar';
-
-// How the sidebar was left, kept in a cookie rather than local storage so that the server render
-// comes up the same way. Every field is optional because an older client may have written it.
-export interface SidebarCookie {
-  // Whether each section is open, by SidebarSection#persist
-  sections?: {[key: string]: boolean};
-}
-
-export function readSidebarCookie(): SidebarCookie {
-  const raw = readCookie(SIDEBAR_COOKIE);
-  if (!raw) {
+/** Returns whether each section was left open, by SidebarSection#persist. */
+function getRememberedSections(): {[key: string]: boolean} {
+  const sections = readPreferences().sidebarSections;
+  if (typeof sections !== 'object' || sections === null) {
     return {};
   }
-
-  // A cookie the user mangled shouldn't break the page, so start over from the defaults.
-  try {
-    const parsed = JSON.parse(decodeURIComponent(raw));
-    return typeof parsed === 'object' && parsed !== null ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-export function writeSidebarCookie(cookie: SidebarCookie): void {
-  writeCookie(SIDEBAR_COOKIE, encodeURIComponent(JSON.stringify(cookie)));
+  return Object.fromEntries(
+      Object.entries(sections).filter(([, open]) => typeof open === 'boolean'));
 }

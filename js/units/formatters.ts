@@ -1,14 +1,12 @@
 import { maybeMemoized } from 'external/dev_april_corgi+/js/common/memoized';
 import { getLanguage } from 'external/dev_april_corgi+/js/server/ssr_aware';
 
-import { readCookie, writeCookie } from 'js/cookies/cookies';
+import { readPreferences, updatePreferences } from 'js/cookies/cookies';
 
 export type UnitSystem = 'imperial'|'metric';
 
-const UNIT_SYSTEM_COOKIE = 'unit_system';
-
 function calculateUnitSystem(): UnitSystem {
-  const requested = readCookie(UNIT_SYSTEM_COOKIE);
+  const requested = readPreferences().unitSystem;
   if (requested === 'imperial' || requested === 'metric') {
     return requested;
   }
@@ -25,7 +23,7 @@ export function getUnitSystem(): UnitSystem {
 
 export function setUnitSystem(system: UnitSystem) {
   chosenUnitSystem.value = system;
-  writeCookie(UNIT_SYSTEM_COOKIE, system);
+  updatePreferences({unitSystem: system});
 }
 
 export function celsiusToFahrenheit(celsius: number): number {
