@@ -32,7 +32,7 @@
         });
       in
       {
-        devShells.default = pkgs.mkShell {
+        devShells.default = pkgs.mkShellNoCC {
           buildInputs = with pkgs; [
             bazel-watcher
             bazelisk
@@ -58,6 +58,9 @@
             export HISTFILESIZE=
             export HISTSIZE=
             export PS1="\[\033[1;32m\][tc:\w]\$\[\033[0m\] "
+            if [[ -d "$HOME/Library/Android/sdk" ]]; then
+              export ANDROID_HOME="$HOME/Library/Android/sdk"
+            fi
           '';
         };
       });

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDisplayName</key>
+  <string>trails.lat</string>
+  <!-- Some system prompts name the app by this rather than the display name. -->
+  <key>CFBundleName</key>
+  <string>trails.lat</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <!-- For a debug build pointed at a dev server, see Constants.swift#getBackend -->
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>trails.lat shows where you are on the map and records your tracks.</string>
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>location</string>
+  </array>
+  <key>UILaunchScreen</key>
+  <dict/>
+  <key>UIStatusBarStyle</key>
+  <string>UIStatusBarStyleDarkContent</string>
+</dict>
+</plist>

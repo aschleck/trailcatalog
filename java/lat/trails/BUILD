@@ -16,6 +16,19 @@ package_group(
     ],
 )
 
+# The page the Android and iOS apps load, beside everything it loads from /static
+copy_to_directory(
+    name = "app_page",
+    srcs = [
+        ":static",
+        "//java/lat/trails/frontend:app_page",
+    ],
+    replace_prefixes = {
+        "frontend/": "",
+        "static/": "",
+    },
+)
+
 pkg_tar(
     name = "frontend_pkg",
     srcs = [

@@ -6,7 +6,7 @@ load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_library")
 
 kt_jvm_library(
     name = "wire",
-    srcs = glob(["*.kt"], exclude=["ToTypeScript.kt"]),
+    srcs = glob(["*.kt"], exclude=["ToSwift.kt", "ToTypeScript.kt"]),
 )
 
 tc_ts_project(
@@ -31,6 +31,27 @@ java_binary(
 kt_jvm_library(
     name = "generator_to_ts_lib",
     srcs = ["ToTypeScript.kt"],
+    deps = [
+        ":wire",
+    ],
+)
+
+genrule(
+    name = "to_swift",
+    cmd = "$(location :generator_to_swift) > \"$@\"",
+    outs = ["Wire.swift"],
+    tools = [":generator_to_swift"],
+)
+
+java_binary(
+    name = "generator_to_swift",
+    main_class = "lat.trails.wire.ToSwiftKt",
+    runtime_deps = [":generator_to_swift_lib"],
+)
+
+kt_jvm_library(
+    name = "generator_to_swift_lib",
+    srcs = ["ToSwift.kt"],
     deps = [
         ":wire",
     ],
