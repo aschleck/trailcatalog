@@ -7,6 +7,7 @@ js_binary(
     name = "runner",
     data = [
         ":frontend",
+        "//:package_json",
     ],
     entry_point = ":frontend_entry",
     node_options = [

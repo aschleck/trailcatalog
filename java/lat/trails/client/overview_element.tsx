@@ -14,13 +14,17 @@ import { GetCollectionResponse } from 'trails_lat/proto/data_pb';
 
 import { canEdit, descriptionOf } from './data/collection_data';
 import { requestData } from './data/data';
+import { getLastCamera } from './last_view';
+import { readCurrentUser } from './login/login_popup';
 import { startsCompact } from './layout';
 import {
   COLLECTION_CREATED,
   COLLECTION_LOADED,
   COLLECTION_LOADING,
+  COLLECTION_UPLOADED,
   CollectionModel,
   FEATURES_CHANGED,
+  FEATURES_SAVED,
   SAVE_FAILED,
 } from './model/collection_model';
 import {
@@ -50,14 +54,17 @@ import {
 import { layerEntries, LayerTree } from './ui/layer_tree';
 import { AreaPanel, MeasurePanel } from './ui/measure_panel';
 import { Menubar, MenubarItem } from './ui/menubar';
+import { RecordingBar } from './ui/recording_bar';
 import {
   BottomSheet,
   CollectionChip,
   LayersSheet,
+  DesktopMapButtons,
   LibraryPage,
   MapButtons,
   NavigationBar,
   SearchPage,
+  UnsavedChip,
 } from './ui/mobile_shell';
 import { EMPTY_SEARCH, SearchBox } from './ui/search_box';
 import { SidebarElement, SidebarSection } from './ui/sidebar_element';
@@ -120,7 +127,11 @@ export function OverviewElement(
         profile: undefined,
         route: undefined,
       },
-      notSaved: false,
+      unsaved: undefined,
+      locate: 'off',
+      recordingLine: undefined,
+      recording: undefined,
+      canRecord: false,
       grades: {climbPercent: 25, descentPercent: 25},
       history: {canUndo: false, canRedo: false},
       mobile: {
@@ -145,6 +156,11 @@ export function OverviewElement(
   const readOnly =
       collection !== undefined && (state.collectionStatus !== 'loaded' || !canEdit(open));
   const tree = buildTree(state.features.all, state.features.schema);
+  const recording = state.recording;
+  const recordingBar =
+      recording
+          ? <RecordingBar meters={recording.meters} startedMillis={recording.startedMillis} />
+          : undefined;
   setTitle(state.collection?.name ? `${state.collection.name} - trails.lat` : 'trails.lat');
   setDescription(
       descriptionOf(state.collection)
@@ -154,13 +170,14 @@ export function OverviewElement(
   // A collection that failed to load is usually one a logged out crawler can't read.
   setIndexable(state.collectionStatus !== 'failed');
 
+  // Offline, the app goes by whoever it last heard was logged in.
   if (!state.self.finished) {
-    state.self.then(self => {
+    readCurrentUser(state.self).then(self => {
       updateState({
         ...state,
         self: resolvedFuture(self),
       });
-    });
+    }, () => {});
   }
 
   // The URL's camera, or else the collection's bound once we know it. Panning rewrites the URL
@@ -180,6 +197,8 @@ export function OverviewElement(
       high: [bound.highLatDegrees, bound.highLngDegrees],
       brand: 'LatLngRect',
     };
+  } else if (!collection) {
+    camera = getLastCamera();
   }
 
   const measure =
@@ -195,21 +214,23 @@ export function OverviewElement(
           : state.drawnArea
               ? <AreaPanel ring={state.drawnArea} />
               : undefined;
+  const selected = state.features.selected;
+  const feature = selected ?? state.recordingLine;
   const details =
-      state.features.selected
+      feature
           ? <Properties
                 profile={state.lineProfile}
                 subject={{
                   source: 'feature',
-                  feature: state.features.selected,
+                  feature,
                   schema: state.features.schema,
-                  editing: readOnly
-                      ? undefined
-                      : {
+                  editing: selected && !readOnly
+                      ? {
                         descendants: state.features.selectedDescendants,
                         // A folder cannot move into itself or anything under it
-                        folders: foldersOf(tree, state.features.selected.id),
-                      },
+                        folders: foldersOf(tree, selected.id),
+                      }
+                      : undefined,
                 }}
             />
           : state.inspected
@@ -226,7 +247,7 @@ export function OverviewElement(
           tree={tree}
       />;
   const layers = <LayerTree state={state.layers} />;
-  const user = state.self.finished ? state.self.value().user : undefined;
+  const user = state.self.finished && state.self.ok ? state.self.value().user : undefined;
   const {compact, tab} = state.mobile;
 
   // The map stays first in the same parent in both layouts, or else switching between them would
@@ -241,12 +262,14 @@ export function OverviewElement(
               [COLLECTION_CREATED, 'onCollectionCreated'],
               [COLLECTION_LOADED, 'onCollectionLoaded'],
               [COLLECTION_LOADING, 'onCollectionLoading'],
+              [COLLECTION_UPLOADED, 'onCollectionUploaded'],
               [FEATURE_CLICKED, 'onFeatureClicked'],
               [FEATURE_CONTEXT_MENU, 'onFeatureContextMenu'],
               [FEATURE_EDITED, 'onFeatureEdited'],
               [FEATURE_HOVERED, 'onFeatureHovered'],
               [FEATURE_SAVED, 'onFeatureSaved'],
               [FEATURES_CHANGED, 'onFeaturesChanged'],
+              [FEATURES_SAVED, 'onFeaturesSaved'],
               [LINE_DRAWN, 'onLineDrawn'],
               [MARKER_DRAWN, 'onMarkerDrawn'],
               [MAP_MOVED, 'onMove'],
@@ -276,7 +299,7 @@ export function OverviewElement(
           ? ''
           : <Menubar
                 center={<SearchBox state={state.search} />}
-                notSaved={state.notSaved}
+                unsaved={state.unsaved}
                 user={user}
             >
               <MenubarItem label="File" menu="file" onClick="menubarMenuClicked" />
@@ -294,9 +317,11 @@ export function OverviewElement(
           />
           {compact
               ? <MapButtons
+                    canRecord={state.canRecord}
                     canRedo={state.history.canRedo}
                     canUndo={state.history.canUndo}
                     layersOpen={state.mobile.layersOpen}
+                    locate={state.locate}
                     readOnly={readOnly}
                     tool={state.tool}
                     toolsOpen={state.mobile.toolsOpen}
@@ -307,6 +332,14 @@ export function OverviewElement(
           {layerEntries(state.layers.nodes)
                   .some(({entry, shown}) => shown && entry.timed !== undefined)
               ? <Timeline state={state.time} />
+              : ''
+          }
+          {compact
+              ? ''
+              : <DesktopMapButtons canRecord={state.canRecord} locate={state.locate} />
+          }
+          {!compact && recordingBar
+              ? <div className="-translate-x-1/2 absolute left-1/2 top-2 z-20">{recordingBar}</div>
               : ''
           }
           {state.joining
@@ -333,10 +366,26 @@ export function OverviewElement(
           }
           {compact
               ? <>
-                  {state.collection
-                      ? <CollectionChip name={state.collection.name || 'Untitled collection'} />
-                      : ''
-                  }
+                  <div
+                      className="
+                          absolute
+                          flex
+                          flex-col
+                          gap-2
+                          items-start
+                          left-4
+                          max-w-[calc(100%-6rem)]
+                          z-20
+                      "
+                      style="top: calc(var(--inset-top) + 16px)"
+                  >
+                    {state.collection
+                        ? <CollectionChip name={state.collection.name || 'Untitled collection'} />
+                        : ''
+                    }
+                    {state.unsaved ? <UnsavedChip unsaved={state.unsaved} /> : ''}
+                    {recordingBar ?? ''}
+                  </div>
                   {details ? <BottomSheet initial="half">{details}</BottomSheet> : ''}
                   {measure ? <BottomSheet initial="peek">{measure}</BottomSheet> : ''}
                   {state.mobile.layersOpen

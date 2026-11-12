@@ -4,6 +4,8 @@ import { MenuClassNames } from 'external/dev_april_corgi+/js/emu/menu/menu_eleme
 
 import { User } from 'trails_lat/proto/data_pb';
 
+import { SaveFailure } from '../model/outbox';
+
 // MenuElement ships unstyled, so every menu the bar opens has to bring the bar's own colors.
 export const MENU_CLASSES: MenuClassNames = {
   popup: 'bg-gray-900 p-1 rounded shadow-lg text-white',
@@ -20,15 +22,19 @@ export const MENU_CLASSES: MenuClassNames = {
   divider: '-mx-1 my-1 h-px bg-white opacity-25',
 };
 
+export function getUnsavedLabel(unsaved: SaveFailure): string {
+  return unsaved === 'retrying' ? 'Waiting to save' : 'Not saved';
+}
+
 // Menus are opened by whatever controller wraps the bar, because that is what owns the state they
 // show. Clicks reach it through unboundEvents, so the bar itself binds no controller.
 //
 // The sides grow equally from zero so center sits in the middle of the bar, not in the middle of
 // whatever the menus leave over.
-export function Menubar({center, children, notSaved, user}: {
+export function Menubar({center, children, unsaved, user}: {
   center?: VElementOrPrimitive;
   children?: VElementOrPrimitive|VElementOrPrimitive[];
-  notSaved: boolean;
+  unsaved: SaveFailure|undefined;
   user: User|undefined;
 }) {
   return <>
@@ -46,7 +52,7 @@ export function Menubar({center, children, notSaved, user}: {
           : ''
       }
       <div className="flex flex-1 gap-1 items-center justify-end">
-        {notSaved
+        {unsaved
             ? <div className="flex gap-1.5 items-center px-2 py-1 shrink-0 text-amber-300">
               <svg
                   className="h-3 stroke-current w-3"
@@ -56,7 +62,7 @@ export function Menubar({center, children, notSaved, user}: {
                 <circle cx="6" cy="6" r="4.5" strokeWidth="1.5" />
                 <path d="M6 3.5 V6.5 M6 8.25 V8.5" strokeWidth="1.5" />
               </svg>
-              Not saved
+              {getUnsavedLabel(unsaved)}
             </div>
             : ''
         }

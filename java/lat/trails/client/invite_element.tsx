@@ -14,12 +14,12 @@ import {
 import { PrimaryButton } from 'js/pika/buttons';
 import {
   AcceptInviteResponse,
-  GetCurrentUserResponse,
   GetInviteResponse,
   Role,
 } from 'trails_lat/proto/data_pb';
 
 import { requestData } from './data/data';
+import { LoginDeclinedError, LoginService } from './login/login_service';
 
 interface State {
   invite: Future<GetInviteResponse>;
@@ -135,17 +135,20 @@ class InviteController extends Controller<Args, Deps, HTMLElement, State> {
     return {
       services: {
         history: HistoryService,
+        login: LoginService,
       },
     };
   }
 
   private readonly code: string;
   private readonly history: HistoryService;
+  private readonly login: LoginService;
 
   constructor(response: Response<InviteController>) {
     super(response);
     this.code = response.args.code;
     this.history = response.deps.services.history;
+    this.login = response.deps.services.login;
 
     // Only a click in this tab stores the token, so a link carrying ?accept= can't accept an invite
     // on someone's behalf.
@@ -176,26 +179,25 @@ class InviteController extends Controller<Args, Deps, HTMLElement, State> {
   private accept(): void {
     this.updateState({...this.state, status: 'accepting'});
 
-    const self: Future<GetCurrentUserResponse> =
-        requestData('lat.trails.DataService/GetCurrentUser', {});
-    self
-        .then(response => {
-          if (!response.user) {
-            const token = crypto.randomUUID();
-            sessionStorage.setItem(acceptTokenKey(this.code), token);
-            // /login is served outside of the client, so this leaves the app.
-            const returnTo = `/i/${this.code}?accept=${token}`;
-            window.location.assign(`/login?return=${encodeURIComponent(returnTo)}`);
-            return;
-          }
-
+    this.login
+        .requireLoginOrLeave(() => {
+          const token = crypto.randomUUID();
+          sessionStorage.setItem(acceptTokenKey(this.code), token);
+          return `/i/${this.code}?accept=${token}`;
+        })
+        .then(() => {
           const accepted: Future<AcceptInviteResponse> =
               requestData('lat.trails.DataService/AcceptInvite', {code: this.code});
-          return accepted.then(response => {
-            this.history.goTo(`/collection/${response.collectionId}`);
-          });
+          return accepted;
+        })
+        .then(response => {
+          this.history.goTo(`/collection/${response.collectionId}`);
         })
         .catch(e => {
+          if (e instanceof LoginDeclinedError) {
+            this.updateState({...this.state, status: 'idle'});
+            return;
+          }
           console.error(e);
           this.updateState({...this.state, status: 'failed'});
         });

@@ -8,14 +8,22 @@ import { ACTION, CHANGED, FOCUSED, PRESSED } from 'external/dev_april_corgi+/js/
 import { Input } from 'external/dev_april_corgi+/js/emu/input';
 import { Collection, ListCollectionsResponse, User } from 'trails_lat/proto/data_pb';
 
+import { SaveFailure } from '../model/outbox';
 import { Tool } from '../model/events';
 import { Icon, IconName } from './material_icons';
+import { getUnsavedLabel } from './menubar';
 import { SearchState } from './search_box';
 import { getToolIcon, getTools } from './toolbar';
 
 type Children = corgi.VElementOrPrimitive|corgi.VElementOrPrimitive[];
 
 export type Tab = 'map'|'search'|'library';
+
+/** The user's collections, and which of them hold edits that haven't saved. */
+export interface Library {
+  listing: ListCollectionsResponse;
+  unsaved: ReadonlySet<string>;
+}
 
 export type LayersSegment = 'collection'|'layers';
 
@@ -27,7 +35,7 @@ export interface MobileState {
   layersSegment: LayersSegment;
   toolsOpen: boolean;
   // Loaded the first time Library opens
-  library: Future<ListCollectionsResponse>|undefined;
+  library: Future<Library>|undefined;
 }
 
 // Everything here is laid over the map or beside it, and leaves the map's controller alone.
@@ -113,10 +121,14 @@ function NavigationItem({active, icon, label, tab}: {
 }
 
 /** The buttons floating over the map's top right corner. */
-export function MapButtons({canRedo, canUndo, layersOpen, readOnly, tool, toolsOpen, user}: {
+export function MapButtons(
+    {canRecord, canRedo, canUndo, layersOpen, locate, readOnly, tool, toolsOpen, user}: {
+  // Whether the page is in the app and isn't recording already
+  canRecord: boolean;
   canRedo: boolean;
   canUndo: boolean;
   layersOpen: boolean;
+  locate: LocateStatus;
   readOnly: boolean;
   tool: Tool;
   toolsOpen: boolean;
@@ -142,7 +154,11 @@ export function MapButtons({canRedo, canUndo, layersOpen, readOnly, tool, toolsO
       {user
           ? <MapButton data={{menu: 'user'}} label="Account" onClick="menubarMenuClicked">
               {user.pictureUrl
-                  ? <img alt="" className="rounded-full size-8" src={user.pictureUrl} />
+                  ? <img
+                        alt=""
+                        className="ios:size-10 rounded-full size-9"
+                        src={user.pictureUrl}
+                    />
                   : <Icon className="size-7" name="account_circle" />
               }
             </MapButton>
@@ -168,6 +184,7 @@ export function MapButtons({canRedo, canUndo, layersOpen, readOnly, tool, toolsO
         </MapButton>
         {toolsOpen ? <ToolsMenu readOnly={readOnly} tool={tool} /> : ''}
       </div>
+      <LocationButtons canRecord={canRecord} compact={false} locate={locate} />
       {history
           ? <>
               <MapButton disabled={!canUndo} label="Undo" onClick="undoEditClicked">
@@ -183,6 +200,51 @@ export function MapButtons({canRedo, canUndo, layersOpen, readOnly, tool, toolsO
   </>;
 }
 
+// Finding follows a position that hasn't come in yet, and following keeps the map centered on it.
+export type LocateStatus = 'off'|'finding'|'following';
+
+export function isFollowing(status: LocateStatus): boolean {
+  return status === 'finding' || status === 'following';
+}
+
+/** The location and record buttons, which the desktop layout floats in the bottom right. */
+export function DesktopMapButtons({canRecord, locate}: {canRecord: boolean; locate: LocateStatus}) {
+  return <>
+    <div className="absolute bottom-8 flex flex-col gap-2 right-4 z-20">
+      <LocationButtons canRecord={canRecord} compact={true} locate={locate} />
+    </div>
+  </>;
+}
+
+function LocationButtons({canRecord, compact, locate}: {
+  canRecord: boolean;
+  compact: boolean;
+  locate: LocateStatus;
+}) {
+  const following = isFollowing(locate);
+  return <>
+    <MapButton
+        active={following}
+        compact={compact}
+        label={following ? 'Stop following my location' : 'Follow my location'}
+        onClick="locateClicked"
+    >
+      <Icon
+          className={
+            (compact ? 'size-5 ' : 'size-6 ') + (locate === 'finding' ? 'animate-pulse' : '')
+          }
+          name="my_location"
+      />
+    </MapButton>
+    {canRecord
+        ? <MapButton compact={compact} label="Record a track" onClick="recordClicked">
+            <div className={'bg-current rounded-full ' + (compact ? 'size-3' : 'size-4')} />
+          </MapButton>
+        : ''
+    }
+  </>;
+}
+
 // https://m3.material.io/components/fab-menu/specs
 function ToolsMenu({readOnly, tool}: {readOnly: boolean; tool: Tool}) {
   return <>
@@ -190,7 +252,8 @@ function ToolsMenu({readOnly, tool}: {readOnly: boolean; tool: Tool}) {
       {getTools(readOnly).map(({tool: t, label}) =>
           <button
               className={
-                'flex gap-3 h-12 ios:backdrop-blur-xl ios:rounded-xl! items-center pl-4 pr-5 '
+                'flex gap-3 h-10 ios:backdrop-blur-xl ios:h-11! ios:rounded-xl! items-center pl-4 '
+                    + 'pr-5 '
                     + 'rounded-full select-none shadow-md text-base whitespace-nowrap '
                     + (tool === t
                         ? 'bg-primary-container ios:bg-primary! ios:text-on-primary! '
@@ -210,9 +273,11 @@ function ToolsMenu({readOnly, tool}: {readOnly: boolean; tool: Tool}) {
   </>;
 }
 
-function MapButton({active, children, data, disabled, label, onClick}: {
+function MapButton({active, children, compact, data, disabled, label, onClick}: {
   active?: boolean;
   children?: Children;
+  // 32px rather than 40px, for a mouse rather than a finger
+  compact?: boolean;
   data?: {[key: string]: string};
   disabled?: boolean;
   label: string;
@@ -223,7 +288,8 @@ function MapButton({active, children, data, disabled, label, onClick}: {
         ariaLabel={label}
         className={
           'flex ios:backdrop-blur-xl ios:rounded-xl! ios:size-11! items-center justify-center '
-              + 'rounded-full select-none shadow-md size-12 '
+              + 'rounded-full select-none shadow-md '
+              + (compact ? 'size-8 ' : 'size-10 ')
               + (disabled ? 'opacity-40 ' : '')
               + (active
                   ? 'bg-primary-container ios:bg-primary! ios:text-on-primary! '
@@ -447,7 +513,6 @@ export function CollectionChip({name}: {name: string}) {
   return <>
     <div
         className="
-            absolute
             bg-surface-container-high
             cursor-pointer
             flex
@@ -455,16 +520,13 @@ export function CollectionChip({name}: {name: string}) {
             ios:backdrop-blur-xl
             ios:bg-white/85!
             items-center
-            left-4
-            max-w-[calc(100%-6rem)]
+            max-w-full
             pl-3
             rounded-full
             select-none
             shadow-md
             text-on-surface
-            z-20
         "
-        style="top: calc(var(--inset-top) + 16px)"
         unboundEvents={{click: 'mobileCollectionChipClicked'}}
     >
       <Icon className="shrink-0 size-5 text-on-surface-variant" name="bookmarks" />
@@ -484,6 +546,30 @@ export function CollectionChip({name}: {name: string}) {
       >
         <Icon className="size-5 text-on-surface-variant" name="close" />
       </button>
+    </div>
+  </>;
+}
+
+/** Says the edits haven't reached the server, which the desktop layout shows in the menubar. */
+export function UnsavedChip({unsaved}: {unsaved: SaveFailure}) {
+  return <>
+    <div className="
+        bg-surface-container-high
+        flex
+        gap-2
+        h-8
+        ios:backdrop-blur-xl
+        ios:bg-white/85!
+        items-center
+        px-3
+        rounded-full
+        select-none
+        shadow-md
+        text-on-surface-variant
+        text-sm
+    ">
+      <Icon className="size-4" name="cloud_off" />
+      {getUnsavedLabel(unsaved)}
     </div>
   </>;
 }
@@ -636,7 +722,7 @@ export function SearchPage({state}: {state: SearchState}) {
 
 /** The Library destination, which lists the collections the user can open. */
 export function LibraryPage({library, user}: {
-  library: Future<ListCollectionsResponse>|undefined;
+  library: Future<Library>|undefined;
   user: User|undefined;
 }) {
   let content;
@@ -666,10 +752,10 @@ export function LibraryPage({library, user}: {
   } else if (!library.ok) {
     content = <div className="px-6 py-4 text-on-surface-variant">Couldn't load collections</div>;
   } else {
-    const {collections, shared} = library.value();
+    const {listing, unsaved} = library.value();
     content = <>
-      <LibrarySection collections={collections} label="Yours" />
-      <LibrarySection collections={shared} label="Shared with you" />
+      <LibrarySection collections={listing.collections} label="Yours" unsaved={unsaved} />
+      <LibrarySection collections={listing.shared} label="Shared with you" unsaved={unsaved} />
     </>;
   }
 
@@ -681,7 +767,11 @@ export function LibraryPage({library, user}: {
   </>;
 }
 
-function LibrarySection({collections, label}: {collections: Collection[]; label: string}) {
+function LibrarySection({collections, label, unsaved}: {
+  collections: Collection[];
+  label: string;
+  unsaved: ReadonlySet<string>;
+}) {
   if (collections.length === 0) {
     return <></>;
   }
@@ -694,6 +784,7 @@ function LibrarySection({collections, label}: {collections: Collection[]; label:
             headline={collection.name || 'Untitled collection'}
             icon="bookmarks"
             onClick="libraryCollectionClicked"
+            supporting={unsaved.has(collection.id) ? 'Not saved' : undefined}
         />
     )}
   </>;

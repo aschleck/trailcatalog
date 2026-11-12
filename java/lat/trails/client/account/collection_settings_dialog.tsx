@@ -70,8 +70,8 @@ function Settings(
           state: [state, updateState],
         })}
         className={
-          `${DIALOG_SURFACE} flex flex-col h-[36rem] max-h-[85vh] overflow-hidden sm:flex-row `
-              + 'w-[46rem]'
+          `${DIALOG_SURFACE} flex flex-col h-[36rem] max-h-[85vh] max-w-full overflow-hidden `
+              + 'sm:flex-row w-[46rem]'
         }
     >
       <div

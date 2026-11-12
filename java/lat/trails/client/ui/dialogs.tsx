@@ -18,16 +18,22 @@ export function ImportFailedDialog({files}: {files: string[]}) {
   </>;
 }
 
-export function ConfirmDeleteDialog({message, title}: {message: string; title: string}) {
+/** Resolves when somebody presses the danger button labeled action. */
+export function ConfirmDialog({action, cancel, message, title}: {
+  action: string;
+  cancel?: string;
+  message: string;
+  title: string;
+}) {
   return <>
     <div className={`${DIALOG} max-w-prose`}>
       <div className="font-bold">{title}</div>
       <p>{message}</p>
       <div className="flex gap-2 justify-end mt-1">
         <SecondaryButton unboundEvents={{corgi: [[ACTION, 'outsideClose']]}}>
-          Cancel
+          {cancel ?? 'Cancel'}
         </SecondaryButton>
-        <DangerButton unboundEvents={{corgi: [[ACTION, 'close']]}}>Delete</DangerButton>
+        <DangerButton unboundEvents={{corgi: [[ACTION, 'close']]}}>{action}</DangerButton>
       </div>
     </div>
   </>;
@@ -38,16 +44,6 @@ export function DeleteAccountFailedDialog({}: {}) {
     <Shell title="Deleting your account failed">
       <p>
         Your account was not deleted. Try again, or email april@trails.lat.
-      </p>
-    </Shell>
-  </>;
-}
-
-export function SaveFailedDialog({}: {}) {
-  return <>
-    <Shell title="Saving failed">
-      <p>
-        Your changes failed to save. If you are not logged in, click "Log in".
       </p>
     </Shell>
   </>;

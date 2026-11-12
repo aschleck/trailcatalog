@@ -80,7 +80,9 @@ export function pointIcon(icon: string|undefined): string {
   if (icon && getIconImageId(icon) !== undefined) {
     return icon;
   }
-  return importableIcon(icon) ?? DEFAULT_ICON;
+  // Chrome draws an emoji followed by U+FE0F in a color emoji font rather than Noto Emoji, which
+  // draws every icon we offer without it. See py/trim_emojibase.py.
+  return importableIcon(icon?.replaceAll('\uFE0F', '')) ?? DEFAULT_ICON;
 }
 
 /** Returns the icon worth keeping from an imported symbol, see pointIcon. */

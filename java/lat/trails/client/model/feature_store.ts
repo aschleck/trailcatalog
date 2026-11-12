@@ -7,7 +7,7 @@ import {
   getParents,
   snapshot,
 } from './features';
-import { SaveQueue } from './save_queue';
+import { SaveWriter } from './save_queue';
 import { DEFAULT_COLLECTION_SCHEMA, SavedSchema } from './schema';
 
 // An edit, which undo reverts as a unit. Edits sharing a merge key in a row become one, so typing
@@ -47,7 +47,7 @@ export class FeatureStore {
   private readOnly: boolean;
 
   constructor(
-      private readonly saves: SaveQueue,
+      private readonly saves: SaveWriter,
       private readonly onChange: () => void,
       readOnly: boolean) {
     this.live = new Map();
@@ -76,6 +76,15 @@ export class FeatureStore {
     for (const feature of features) {
       this.live.set(feature.id, feature);
     }
+    this.changed();
+  }
+
+  /**
+   * Adds a feature that was saved by something other than this store, which undo leaves alone.
+   */
+  insert(feature: EditableFeature): void {
+    this.removed.delete(feature.id);
+    this.live.set(feature.id, feature);
     this.changed();
   }
 

@@ -83,6 +83,10 @@ export class MapController extends Controller<Args, Deps, HTMLDivElement, State>
   private dragging: Layer|undefined;
 
   private isIdle: boolean;
+  // Set by a drag or fling until the next MAP_MOVED
+  private panned: boolean;
+  // Zooms pivot on the center instead of the pointer while set, see setCenterLocked
+  private centerLocked: boolean;
   private flingState: Fling|undefined;
   private frameRequested: boolean;
   // Whether a layer redrew since we last told listeners, which we hold until idle
@@ -116,6 +120,8 @@ export class MapController extends Controller<Args, Deps, HTMLDivElement, State>
     this.dragging = undefined;
 
     this.isIdle = true;
+    this.panned = false;
+    this.centerLocked = false;
     this.flingState = undefined;
     this.frameRequested = false;
     this.hasNewData = false;
@@ -354,6 +360,7 @@ export class MapController extends Controller<Args, Deps, HTMLDivElement, State>
         [currPageX - this.screenArea.left, currPageY - this.screenArea.top],
         this.screenArea.width,
         this.screenArea.height);
+    this.panned = true;
     this.requestFrame();
   }
 
@@ -411,11 +418,12 @@ export class MapController extends Controller<Args, Deps, HTMLDivElement, State>
 
   zoom(amount: number, pageX: number, pageY: number): void {
     this.isIdle = false;
+    const {height, left, top, width} = this.screenArea;
     this.camera.linearZoom(
         Math.log2(amount),
-        [pageX - this.screenArea.left, pageY - this.screenArea.top],
-        this.screenArea.width,
-        this.screenArea.height);
+        this.centerLocked ? [width / 2, height / 2] : [pageX - left, pageY - top],
+        width,
+        height);
     this.requestFrame();
     this.trigger(ZOOMED, {});
   }
@@ -435,6 +443,16 @@ export class MapController extends Controller<Args, Deps, HTMLDivElement, State>
     this.wheelDebouncer.trigger();
   }
 
+  /** Keeps zooms on whatever the page centered, so that a pinch doesn't pull the map off it. */
+  setCenterLocked(locked: boolean): void {
+    this.centerLocked = locked;
+  }
+
+  /** Returns whether a gesture or fling is still moving the camera. */
+  isMoving(): boolean {
+    return !this.isIdle;
+  }
+
   idle(): void {
     this.isIdle = true;
     this.requestFrame();
@@ -449,7 +467,9 @@ export class MapController extends Controller<Args, Deps, HTMLDivElement, State>
     this.trigger(MAP_MOVED, {
       center: this.camera.center,
       zoom: this.camera.zoom,
+      panned: this.panned,
     });
+    this.panned = false;
   }
 
   private requestFrame(): void {

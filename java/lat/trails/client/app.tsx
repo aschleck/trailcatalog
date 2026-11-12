@@ -1,7 +1,10 @@
 import { checkExhaustive, checkExists } from 'external/dev_april_corgi+/js/common/asserts';
 import * as corgi from 'external/dev_april_corgi+/js/corgi';
+import { proxyFetches } from 'js/map/common/fetch_proxy';
 
+import { getBridge } from './host/app_host';
 import { InviteElement } from './invite_element';
+import { restoreLastCollection } from './last_view';
 import { detectPlatform, setHydrating } from './layout';
 import { NotFoundElement } from './not_found_element';
 import { RouteController, State } from './route_controller';
@@ -47,6 +50,11 @@ export function App(props: {}, state: State|undefined, updateState: (newState: S
 
 if (process.env.CORGI_FOR_BROWSER) {
   detectPlatform();
+  const proxyPrefix = getBridge()?.proxyPrefix;
+  if (proxyPrefix) {
+    proxyFetches(proxyPrefix);
+  }
+  restoreLastCollection();
   const root = checkExists(document.getElementById('root'));
   if (root.hasChildNodes()) {
     setHydrating(true);

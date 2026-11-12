@@ -4,6 +4,7 @@ import { HashMap } from 'external/dev_april_corgi+/js/common/collections';
 import { Task } from 'external/dev_april_corgi+/js/common/queued_worker_pool';
 
 import { SphericalCone } from '../camera';
+import { getProxyPrefix, proxyFetches } from '../common/fetch_proxy';
 import { TileId } from '../common/types';
 
 // Every layer of a kind shares one pool because each worker is its own JavaScript heap, and phones
@@ -11,7 +12,8 @@ import { TileId } from '../common/types';
 // sends anything, so a layer that is never shown costs nothing.
 
 type ToWorker<Init, Request> =
-    {kind: 'connect'; client: number; init: Init}
+    {kind: 'settings'; proxyPrefix: string}
+    |{kind: 'connect'; client: number; init: Init}
     |{kind: 'disconnect'; client: number}
     |{kind: 'send'; client: number; message: Request}
     |{kind: 'task'; client: number; message: Request};
@@ -119,6 +121,10 @@ export class ClientPool<Init, Request, Response> {
       worker.onmessage = e => {
         this.receive(i, e.data as FromWorker<Response>);
       };
+      const proxyPrefix = getProxyPrefix();
+      if (proxyPrefix) {
+        worker.postMessage({kind: 'settings', proxyPrefix});
+      }
       workers.push(worker);
     }
     this.workers = workers;
@@ -220,6 +226,11 @@ export function serveClients<Init, Request, Response>(
   const clients = new Map<number, (request: Request) => Answer<Response>>();
   self.onmessage = e => {
     const data = e.data as ToWorker<Init, Request>;
+    if (data.kind === 'settings') {
+      proxyFetches(data.proxyPrefix);
+      return;
+    }
+
     const client = data.client;
     if (data.kind === 'connect') {
       clients.set(client, start(data.init, (message, transfer) => {

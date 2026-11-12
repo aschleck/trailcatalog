@@ -7,7 +7,11 @@ import {
   Middleware,
   Response,
 } from 'external/dev_april_corgi+/js/data/middleware';
-import { DataRequestor, FqMethods } from 'external/dev_april_corgi+/js/data/requestor';
+import {
+  DataRequestError,
+  DataRequestor,
+  FqMethods,
+} from 'external/dev_april_corgi+/js/data/requestor';
 
 import { WRITE_METHODS } from 'java/lat/trails/wire/wire';
 
@@ -43,7 +47,26 @@ const requestor = new DataRequestor(BACKENDS);
 requestor.addMiddleware(new CachingMiddleware());
 requestor.addMiddleware(new Invalidator());
 
-export const requestData = requestor.requestData.bind(requestor);
+/** Thrown when the device is offline, or something between it and the server failed. */
+export class UnansweredError extends Error {
+  constructor(cause: unknown) {
+    super(`The server did not answer: ${cause}`);
+  }
+}
+
+/** Returns whether the server never answered or failed on its end, so asking again may work. */
+export function isUnanswered(error: unknown): boolean {
+  return error instanceof UnansweredError || (error instanceof DataRequestError && error.code >= 500);
+}
+
+// A rejection other than DataRequestError means fetch failed or the response wasn't the server's,
+// such as a proxy's error page.
+//
+// The cast is because TypeScript can't tie the inner call's response type to the caller's.
+export const requestData: typeof requestor.requestData = (method, request) =>
+    requestor.requestData(method, request).catch(e => {
+      throw e instanceof DataRequestError ? e : new UnansweredError(e);
+    }) as Future<never>;
 
 /** Drops everything cached for the previous user so the next reads ask the server again. */
 export function invalidateCurrentUser(): void {

@@ -6,6 +6,7 @@ tc_ts_project(
     name = "ui",
     deps = [
         "//java/lat/trails/client/data",
+        "//java/lat/trails/client/login",
         "//java/lat/trails/client/model",
         "//java/lat/trails/client/sky",
         "//java/lat/trails/client/tools",

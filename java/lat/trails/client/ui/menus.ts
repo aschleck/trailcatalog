@@ -3,6 +3,7 @@ import { MenuEntries } from 'external/dev_april_corgi+/js/emu/menu/menu_controll
 import { UnitSystem } from 'js/units/formatters';
 import { Collection, ListCollectionsResponse } from 'trails_lat/proto/data_pb';
 
+import { logOut } from '../login/login_service';
 import { FeatureStore } from '../model/feature_store';
 import { ZoneChoice } from '../sky/time_zones';
 
@@ -97,7 +98,9 @@ export function viewMenu(
     system: UnitSystem,
     chooseSystem: (system: UnitSystem) => void,
     zone: ZoneChoice,
-    chooseZone: (zone: ZoneChoice) => void): MenuEntries {
+    chooseZone: (zone: ZoneChoice) => void,
+    showLocation: boolean,
+    setShowLocation: (show: boolean) => void): MenuEntries {
   return [{
     kind: 'checkbox_menu_item',
     label: 'Imperial',
@@ -127,6 +130,15 @@ export function viewMenu(
     checked: zone === 'map',
     action: () => {
       chooseZone('map');
+    },
+  }, {
+    kind: 'divider',
+  }, {
+    kind: 'checkbox_menu_item',
+    label: 'Show my location',
+    checked: showLocation,
+    action: () => {
+      setShowLocation(!showLocation);
     },
   }];
 }
@@ -164,10 +176,7 @@ export function userMenu(openAccount: () => void, view: MenuEntries = []): MenuE
   }, ...withDivider(view), {
     kind: 'menu_item',
     label: 'Log out',
-    action: () => {
-      // Force a page refresh as part of logging out
-      window.location.href = '/logout';
-    },
+    action: logOut,
   }];
 }
 

@@ -10,6 +10,8 @@
   --color-gray-900: #212121;
   --color-white-opaque-160: #ffffffa0;
   --color-white-opaque-250: #fffffffa;
+  /* The record button and the recording bar's dot */
+  --color-recording: #b24d43;
 
   /* Material 3 color roles for the phone layout */
   --color-primary: var(--m3-primary);

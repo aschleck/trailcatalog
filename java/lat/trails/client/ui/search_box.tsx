@@ -231,12 +231,10 @@ export function SearchBox({state}: {state: SearchState}) {
                               // A click lands after focusout, which would close the list first.
                               unboundEvents={{pointerdown: 'searchResultPicked'}}
                           >
-                            <div className="truncate" translate="no">{hit.name}</div>
+                            <div className="truncate">{hit.name}</div>
                             <div className="text-gray-400 text-xs truncate">
                               {hit.label}
-                              <span translate="no">
-                                {[hit.matched, ...hit.within].filter(s => s).map(s => ` · ${s}`)}
-                              </span>
+                              {[hit.matched, ...hit.within].filter(s => s).map(s => ` · ${s}`)}
                             </div>
                           </div>
                       )

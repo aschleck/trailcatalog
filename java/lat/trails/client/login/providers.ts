@@ -14,16 +14,24 @@ export const PROVIDER_IDENTITIES: {[name in ProviderName]: ProviderIdentity} = {
   osm: {issuer: 'https://www.openstreetmap.org', label: 'OpenStreetMap', logo: 'osm_logo.svg'},
 };
 
-declare global {
-  interface Window {
-    // Set by the frontend's page template
-    LOGIN_PROVIDERS?: ProviderName[];
-  }
-}
+// Kept so that only the first login dialog waits on the network, and dropped on failure so the
+// next one tries again
+let configured: Promise<ProviderName[]>|undefined;
 
 /** Returns the providers the server has credentials for. */
-export function getConfiguredProviders(): ProviderName[] {
-  return window.LOGIN_PROVIDERS ?? [];
+export function getConfiguredProviders(): Promise<ProviderName[]> {
+  configured ??= fetch('/login/providers')
+      .then(response => {
+        if (!response.ok) {
+          throw new Error(`Unable to list login providers: ${response.status}`);
+        }
+        return response.json() as Promise<ProviderName[]>;
+      })
+      .catch(e => {
+        configured = undefined;
+        throw e;
+      });
+  return configured;
 }
 
 export function getProviderLabel(issuer: string): string {

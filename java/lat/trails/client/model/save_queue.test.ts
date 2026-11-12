@@ -1,5 +1,7 @@
+import { checkExists } from 'external/dev_april_corgi+/js/common/asserts';
+
 import { EditablePoint } from './features';
-import { SaveEntry, SaveQueue } from './save_queue';
+import { getSaveKey, RETRY_MIN_MS, SaveEntry, SaveQueue } from './save_queue';
 import { DEFAULT_COLLECTION_SCHEMA } from './schema';
 
 test('saves features in the order they were written', async () => {
@@ -51,6 +53,7 @@ test('keeps a failed batch for the next flush', async () => {
     return failing ? Promise.reject(new Error('Nobody signed in')) : Promise.resolve(1n);
   }, e => {
     failures.push(e);
+    return false;
   });
 
   queue.write('put', [point('a'), point('b')]);
@@ -61,6 +64,34 @@ test('keeps a failed batch for the next flush', async () => {
   queue.flush();
   await settle();
   expect(saved).toEqual([['put a', 'put b'], ['put a', 'put b']]);
+});
+
+test('retries a failure that goes away by itself, backing off', async () => {
+  const delays: number[] = [];
+  const pending: Array<() => void> = [];
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = ((run: () => void, ms: number) => {
+    delays.push(ms);
+    pending.push(run);
+    return 0;
+  }) as typeof setTimeout;
+  try {
+    let attempts = 0;
+    const queue = new SaveQueue(() => {
+      attempts += 1;
+      return Promise.reject(new Error('Offline'));
+    }, () => true);
+
+    queue.write('put', [point('a')]);
+    await settleMicrotasks();
+    checkExists(pending.shift())();
+    await settleMicrotasks();
+
+    expect(attempts).toBe(2);
+    expect(delays).toEqual([RETRY_MIN_MS, 2 * RETRY_MIN_MS]);
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
 });
 
 test('saves a feature again when it was written during its batch', async () => {
@@ -108,12 +139,26 @@ test('saves a feature once when flushed while its batch is in flight', async () 
   expect(saved).toEqual([['put a']]);
 });
 
+test('reports a save once its features are no longer unsaved', async () => {
+  const unsaved: boolean[] = [];
+  const queue: SaveQueue = new SaveQueue(() => Promise.resolve(1n), unexpected, {
+    onSaved: () => {
+      unsaved.push(queue.hasUnsaved());
+    },
+  });
+
+  queue.write('put', [point('a'), point('b')]);
+  await settle();
+
+  expect(unsaved).toEqual([false]);
+});
+
 test('forgets what it was holding on clear', async () => {
   const saved: string[][] = [];
   const queue = new SaveQueue(entries => {
     saved.push(entries.map(describe));
     return Promise.reject(new Error('Nobody signed in'));
-  }, () => {});
+  }, () => false);
 
   queue.write('put', [point('a')]);
   await settle();
@@ -141,6 +186,67 @@ test('saves the schema beside features and stamps its version', async () => {
   expect(schema.version).toBe(5n);
 });
 
+test('persists each write and forgets it once saved', async () => {
+  const persisted: string[] = [];
+  let finish = (version: bigint) => {};
+  const queue = new SaveQueue(() => new Promise(resolve => {
+    finish = resolve;
+  }), unexpected, {
+    persist: (key, entry) => {
+      persisted.push(entry ? `${describe(entry)}` : `forget ${key}`);
+    },
+  });
+
+  queue.write('put', [point('a')]);
+  await settle();
+  queue.write('delete', [point('b')]);
+  finish(1n);
+  await settle();
+  finish(2n);
+  await settle();
+
+  expect(persisted).toEqual(['put a', 'delete b', 'forget a', 'forget b']);
+});
+
+test('saves restored entries in their order without persisting them again', async () => {
+  const saved: string[][] = [];
+  const persisted: string[] = [];
+  const queue = new SaveQueue(entries => {
+    saved.push(entries.map(describe));
+    return Promise.resolve(1n);
+  }, unexpected, {
+    persist: key => {
+      persisted.push(key);
+    },
+  });
+
+  queue.restore([
+    {kind: 'feature', op: 'put', feature: point('a')},
+    {kind: 'feature', op: 'delete', feature: point('b')},
+  ]);
+  expect(queue.has('a')).toBe(true);
+  queue.flush();
+  await settle();
+
+  expect(saved).toEqual([['put a', 'delete b']]);
+  expect(persisted).toEqual(['a', 'b']);
+});
+
+test('reports the keys a batch saved', async () => {
+  const reported: string[][] = [];
+  const queue = new SaveQueue(() => Promise.resolve(1n), unexpected, {
+    onSaved: entries => {
+      reported.push(entries.map(getSaveKey));
+    },
+  });
+
+  queue.write('put', [point('a')]);
+  queue.writeSchema({schema: DEFAULT_COLLECTION_SCHEMA, version: 0n});
+  await settle();
+
+  expect(reported).toEqual([['a', 'schema']]);
+});
+
 function point(id: string): EditablePoint {
   return {
     kind: 'point',
@@ -161,8 +267,14 @@ function versionOf(entry: SaveEntry): bigint {
   return entry.kind === 'schema' ? entry.schema.version : entry.feature.version;
 }
 
-function unexpected(e: unknown): void {
+function unexpected(e: unknown): never {
   throw e;
+}
+
+async function settleMicrotasks(): Promise<void> {
+  for (let i = 0; i < 10; ++i) {
+    await Promise.resolve();
+  }
 }
 
 function settle(): Promise<void> {

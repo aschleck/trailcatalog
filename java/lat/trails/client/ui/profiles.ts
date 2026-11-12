@@ -143,6 +143,7 @@ export class LineProfiler extends DemProfiler {
 
   // The selected line's arrays as of its profile, which an edit replaces with new ones
   private source: {
+    id: string;
     latLngE7: Int32Array;
     elevationCentimeters: Int32Array|undefined;
   }|undefined;
@@ -172,8 +173,10 @@ export class LineProfiler extends DemProfiler {
       return this.current();
     }
 
+    const shown = this.source?.id === live.id ? this.current() : undefined;
     this.generation += 1;
     this.source = {
+      id: live.id,
       latLngE7: live.latLngE7,
       elevationCentimeters: live.elevationCentimeters,
     };
@@ -190,7 +193,7 @@ export class LineProfiler extends DemProfiler {
       this._samples = samples;
       return profile;
     }
-    return this.sample(path);
+    return this.sample(path, shown?.status === 'loaded' ? shown : undefined);
   }
 
   // Samples the DEM, since an object from a map layer has no elevations. Selecting anything
@@ -200,10 +203,14 @@ export class LineProfiler extends DemProfiler {
     this.show(this.sample(path));
   }
 
-  private sample(path: Float64Array): LineProfileState {
-    this._samples = undefined;
+  // Leaves shown, the same line's last profile, up while the next one loads, because a recording
+  // track would otherwise blink the chart out with every fix.
+  private sample(path: Float64Array, shown?: LoadedProfile): LineProfileState {
+    if (!shown) {
+      this._samples = undefined;
+    }
     this.sampleDem(path, this.show);
-    return {status: 'loading'};
+    return shown ?? {status: 'loading'};
   }
 }
 

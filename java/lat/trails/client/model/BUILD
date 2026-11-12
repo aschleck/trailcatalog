@@ -17,5 +17,6 @@ tc_ts_project(
         "//trails_lat/proto:images_ts_proto",
         "@dev_april_corgi//js/common",
         "@dev_april_corgi//js/corgi",
+        "@dev_april_corgi//js/data",
     ],
 )

@@ -26,7 +26,7 @@ export class LoginEnforcer {
 
     let info: SerializedLogin;
     try {
-      info = JSON.parse(this.encrypter.decrypt(credential));
+      info = JSON.parse(this.encrypter.decrypt(credential, 'loginCookie'));
     } catch {
       // Decrypting throws when COOKIE_SECRET has changed since we set the cookie.
       this.logout(reply);
@@ -52,7 +52,7 @@ export class LoginEnforcer {
       id,
     };
 
-    const serialized = this.encrypter.encrypt(JSON.stringify(login));
+    const serialized = this.encrypter.encrypt(JSON.stringify(login), 'loginCookie');
     reply.setCookie(LOGIN_COOKIE, serialized, {
       maxAge: LOGIN_DURATION_MS / 1000,
     });

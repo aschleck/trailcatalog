@@ -1,5 +1,6 @@
 import { checkExhaustive, checkExists } from 'external/dev_april_corgi+/js/common/asserts';
 import {
+  asFuture,
   Future,
   rejectedFuture,
   resolvedFuture,
@@ -39,7 +40,6 @@ import {
   GetCurrentUserResponse,
   GetShapeResponse,
   GetTimeZoneResponse,
-  ListCollectionsResponse,
   SearchResultKind,
   SetViewStateResponse,
 } from 'trails_lat/proto/data_pb';
@@ -48,10 +48,12 @@ import { AccountDialog, ConfirmDeleteAccountDialog } from './account/account_dia
 import { CollectionSettingsDialog } from './account/collection_settings_dialog';
 import { canEdit } from './data/collection_data';
 import { requestData } from './data/data';
+import { isInApp } from './host/app_host';
 import { CollectionLayer } from './layers/collection_layer';
 import { FeatureLayer } from './layers/feature_layer';
 import { LayerCatalog, SKY_LAYER_ID } from './layers/layer_catalog';
 import { PointCollectionLayer } from './layers/point_collection_layer';
+import { LocationLayer } from './layers/location_layer';
 import { ShapeLayer } from './layers/shape_layer';
 import {
   getChoice,
@@ -64,7 +66,7 @@ import {
   toDegrees,
 } from './inspect';
 import { COMPACT_QUERY } from './layout';
-import { LoginDeclined, LoginService } from './login/login_service';
+import { LoginDeclinedError, LoginService, logOut } from './login/login_service';
 import {
   FEATURE_CLICKED,
   FEATURE_CONTEXT_MENU,
@@ -82,7 +84,12 @@ import {
   Tool,
   TOOL_REQUESTED,
 } from './model/events';
-import { CollectionModel, SAVE_FAILED } from './model/collection_model';
+import {
+  COLLECTION_UPLOADED,
+  CollectionModel,
+  SAVE_FAILED,
+} from './model/collection_model';
+import { SaveFailure } from './model/outbox';
 import { Change, FeatureStore } from './model/feature_store';
 import {
   EditableFeature,
@@ -95,6 +102,9 @@ import {
   snapshot,
 } from './model/features';
 import { getImageIcon, uploadImage } from './model/images';
+import { saveLastCamera, saveLastCollection, setCameraParams } from './last_view';
+import { Locator, Position } from './locator';
+import { Recorder, RecordingState } from './recorder';
 import { exportFiles, importFiles, pickImportFiles, Transfer } from './transfer';
 import { titleField, withDefaults } from './model/schema';
 import {
@@ -117,7 +127,7 @@ import { LineRefiner } from './tools/line_refiner';
 import { MarkerToolLayer } from './tools/marker_tool_layer';
 import { haversineMeters, pathLengthMeters, profileSamples } from './tools/measurements';
 import { PointToolLayer } from './tools/point_tool_layer';
-import { ConfirmDeleteDialog, DeleteAccountFailedDialog, SaveFailedDialog } from './ui/dialogs';
+import { ConfirmDialog, DeleteAccountFailedDialog } from './ui/dialogs';
 import {
   CollectionStatus,
   FeatureListState,
@@ -141,7 +151,14 @@ import {
 } from './ui/layer_tree';
 import { GradeLimitState, MeasureState } from './ui/measure_panel';
 import { MENU_CLASSES } from './ui/menubar';
-import { LayersSegment, MobileState, Tab } from './ui/mobile_shell';
+import {
+  isFollowing,
+  LayersSegment,
+  Library,
+  LocateStatus,
+  MobileState,
+  Tab,
+} from './ui/mobile_shell';
 import {
   collectionMenu,
   editMenu,
@@ -161,6 +178,8 @@ import { DEFAULT_COLOR, DEFAULT_ICON, getLineKind, pointLook } from './workers/c
 
 const MINUTE_MS = 60 * 1000;
 const PLAY_INTERVAL_MS = 100;
+// Close enough to see which trail we're on
+const LOCATE_MIN_ZOOM = 15;
 const FORECAST_PLAY_TICKS = 5;
 // Flattens the points and line and polygon vertices of some features into lat,lng pairs in
 // degrees.
@@ -207,8 +226,16 @@ export interface State {
   // The profile of the selected feature or the inspected object, when that is a line
   lineProfile: LineProfileState|undefined;
   measure: MeasureState;
-  // Set while edits wait on somebody who declined to log in
-  notSaved: boolean;
+  // Set while edits haven't reached the server
+  unsaved: SaveFailure|undefined;
+  // The track the app is recording, if any
+  recording: RecordingState|undefined;
+  // Set once the app has told us it isn't recording. The server render and its hydration leave it
+  // false because they can't know whether the page is in the app.
+  canRecord: boolean;
+  // The selection when it's the recorder's track, which the store doesn't hold
+  recordingLine: EditableLine|undefined;
+  locate: LocateStatus;
   // What the terrain tool routes within
   grades: GradeLimitState;
   history: {canUndo: boolean; canRedo: boolean};
@@ -253,6 +280,9 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
   private readonly terrainLayer: DrawingLayer;
   private readonly pointLayer: PointToolLayer;
   private readonly shapeLayer: ShapeLayer;
+  private readonly recorder: Recorder|undefined;
+  private readonly locationLayer: LocationLayer;
+  private readonly locator: Locator;
   private readonly markerLayer: MarkerToolLayer;
   private readonly polarCapLayer: PolarCapLayer;
   private readonly skyboxLayer: SkyboxLayer;
@@ -319,7 +349,6 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     this.registerDisposer(this.login.listen(self => {
       this.updateState({
         ...this.state,
-        notSaved: this.state.notSaved && !self.user,
         self: resolvedFuture(self),
       });
       if (this.state.mobile.tab === 'library') {
@@ -456,6 +485,40 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     this.registerDisposable(this.markerLayer);
     this.shapeLayer = new ShapeLayer(camera, renderer);
     this.registerDisposable(this.shapeLayer);
+    this.locationLayer = new LocationLayer(renderer);
+    this.registerDisposable(this.locationLayer);
+    this.recorder = Recorder.connect(this.collection, {
+      trackStarted: () => {
+        this.follow();
+      },
+      trackShown: line => {
+        this.reveal(line.id);
+      },
+      changed: () => {
+        this.refreshRecording(checkExists(this.recorder));
+      },
+      locationDenied: () => {
+        this.toast.show('Recording needs permission to use your precise location');
+      },
+    });
+    if (this.recorder) {
+      this.registerDisposable(this.recorder);
+    }
+    this.locator = new Locator({
+      positionChanged: position => {
+        this.positionChanged(position);
+      },
+      headingChanged: heading => {
+        this.locationLayer.setHeading(heading);
+      },
+      locationDenied: () => {
+        if (isFollowing(this.state.locate)) {
+          this.toast.show('Following you needs permission to use your precise location');
+        }
+        this.setLocate('off');
+      },
+    }, /* allowedWithoutClick= */ isInApp() || matchMedia(COMPACT_QUERY).matches);
+    this.registerDisposable(this.locator);
 
     this.registerListener(window, 'keydown', e => {
       this.keyPressed(e);
@@ -523,15 +586,23 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     const collection = response.args.collection;
     // The server render already answered with the outline's failure, and a reload is the retry.
     this.collection.start(collection, /* load= */ this.state.collectionStatus !== 'failed');
+    saveLastCollection(collection);
 
     const parameters = new URL(window.location.href).searchParams;
+    let selected = false;
     for (const [name, kind] of SELECTION_PARAMETERS) {
       const id = parameters.get(name);
       if (id && /^\d+$/.test(id)) {
         // A collection has its own bound to show, and the URL's camera already says where to look.
         this.openSelection({kind, id: BigInt(id)}, !collection && !parameters.has('lat'));
+        selected = true;
         break;
       }
+    }
+
+    // The app opens on the bare root, where the nearest thing to look at is where we are.
+    if (isInApp() && !collection && !selected && !parameters.has('lat')) {
+      this.follow();
     }
   }
 
@@ -552,6 +623,8 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
       features: {...this.state.features, expanded: new Set()},
     });
     this.collection.open(id);
+    this.refreshUnsaved();
+    saveLastCollection(id);
     this.leaveDrawingToolIfReadOnly();
   }
 
@@ -560,18 +633,35 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     this.refreshFeatureList();
   }
 
+  onFeaturesSaved(): void {
+    this.refreshUnsaved();
+  }
+
   onCollectionCreated(e: CustomEvent<{collection: Collection}>): void {
     const collection = e.detail.collection;
     this.updateState({...this.state, collection});
     this.history.replaceTo(`/collection/${collection.id}`);
+    saveLastCollection(collection.id);
     this.saveViewState();
     this.toast.show('Created a new collection');
   }
 
+  // The server created the open collection, which we made on this device.
+  onCollectionUploaded(e: CorgiEvent<typeof COLLECTION_UPLOADED>): void {
+    const collection = e.detail.collection;
+    this.updateState({...this.state, collection});
+    this.history.replaceTo(`/collection/${collection.id}`);
+    saveLastCollection(collection.id);
+  }
+
   onCollectionLoading(): void {
     this.loadStart = {hidden: this.state.features.hidden, layerEdits: this.layerEdits};
-    // Opening a collection drops the unsaved edits.
-    this.updateState({...this.state, collectionStatus: 'loading', notSaved: false});
+    this.updateState({...this.state, collectionStatus: 'loading'});
+    this.refreshUnsaved();
+    // Following would hold the camera on us rather than letting it jump to the collection.
+    if (isFollowing(this.state.locate)) {
+      this.setLocate('off');
+    }
   }
 
   onCollectionLoaded(e: CustomEvent<{response: GetCollectionResponse|undefined}>): void {
@@ -587,6 +677,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
       collection: response.collection,
       collectionStatus: 'loaded',
     });
+    this.refreshUnsaved();
     if (this.state.features.hidden === this.loadStart?.hidden) {
       this.setHidden(response.hiddenFeatureIds);
     }
@@ -599,16 +690,12 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     this.leaveDrawingToolIfReadOnly();
   }
 
-  // Dismissing the dialog arms it again, so a later failure is not silent.
+  // Only a save the server refused gets a dialog, because the others fix themselves or wait on a
+  // login the menubar already asks for. Dismissing the dialog arms it again, so a later failure is
+  // not silent.
   onSaveFailed(e: CorgiEvent<typeof SAVE_FAILED>): void {
-    if (e.detail.loggedOut) {
-      if (!this.state.notSaved) {
-        this.updateState({...this.state, notSaved: true});
-      }
-      return;
-    }
-
-    if (this.warnedUnsaved) {
+    this.refreshUnsaved();
+    if (e.detail.failure !== 'rejected' || this.warnedUnsaved) {
       return;
     }
 
@@ -616,7 +703,17 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     const dismissed = () => {
       this.warnedUnsaved = false;
     };
-    this.dialog.display(SaveFailedDialog({})).then(dismissed, dismissed);
+    this.dialog.display(ConfirmDialog({
+      action: 'Discard changes',
+      cancel: 'Keep',
+      message:
+          'The server refused your changes. They stay on this device and save with your next '
+              + 'edit.',
+      title: 'Saving failed',
+    })).then(() => {
+      dismissed();
+      this.collection.discardUnsaved();
+    }, dismissed);
   }
 
   // Selects the new line, like onPointPlaced, so that the panel is open to name it.
@@ -689,7 +786,9 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     }
     const features: Pick[] =
         this.featureLayer.featuresAt(projectS2LatLng(point))
-            .filter(f => joining === undefined || (isRouteLine(f) && f.id !== joining))
+            .filter(f =>
+                joining === undefined
+                    || (isRouteLine(f) && f.id !== joining && this.store.get(f.id) !== undefined))
             .map(feature => ({kind: 'feature', feature}));
     const others = shown.map(entry => getPicksIn(entry, point));
     Promise.all(others).then(found => {
@@ -1187,7 +1286,8 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     const items = `${count} ${count === 1 ? 'item' : 'items'}`;
     const confirmed =
         count > 0
-            ? this.dialog.display(ConfirmDeleteDialog({
+            ? this.dialog.display(ConfirmDialog({
+              action: 'Delete',
               message: `This also deletes the ${items} inside it.`,
               title: 'Delete this folder?',
             }))
@@ -1247,7 +1347,10 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
   }
 
   onMove(e: CorgiEvent<typeof MAP_MOVED>): void {
-    const {center, zoom} = e.detail;
+    const {center, panned, zoom} = e.detail;
+    if (panned && isFollowing(this.state.locate)) {
+      this.setLocate('off');
+    }
     const picked = this.picked?.camera;
     if (
         picked
@@ -1261,10 +1364,10 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
       this.picked = undefined;
     }
     const url = new URL(window.location.href);
-    url.searchParams.set('lat', center.latDegrees().toFixed(7));
-    url.searchParams.set('lng', center.lngDegrees().toFixed(7));
-    url.searchParams.set('zoom', zoom.toFixed(3));
+    const camera = {lat: center.latDegrees(), lng: center.lngDegrees(), zoom};
+    setCameraParams(url, camera);
     this.history.silentlyReplaceUrl(url.toString());
+    saveLastCamera(camera);
     this.updateZone(center);
   }
 
@@ -1377,6 +1480,28 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     this.setToolsOpen(false);
   }
 
+  recordClicked(): void {
+    this.recorder?.start();
+  }
+
+  locateClicked(): void {
+    if (isFollowing(this.state.locate)) {
+      this.setLocate('off');
+    } else {
+      this.follow();
+    }
+  }
+
+  stopRecordingClicked(): void {
+    this.dialog.display(ConfirmDialog({
+      action: 'Stop',
+      message: 'A stopped track can\'t be continued.',
+      title: 'Stop recording?',
+    })).then(() => {
+      this.recorder?.stop();
+    }, () => {});
+  }
+
   undoEditClicked(): void {
     this.store.undo();
   }
@@ -1392,7 +1517,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
 
   libraryCollectionClicked(e: CorgiEvent<typeof DOM_MOUSE>): void {
     const id = checkExists(e.actionElement.data('collection')).string();
-    const listing = checkExists(this.state.mobile.library).value();
+    const {listing} = checkExists(this.state.mobile.library).value();
     const collection =
         checkExists([...listing.collections, ...listing.shared].find(c => c.id === id));
     this.showTab('map');
@@ -1405,7 +1530,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
 
   loginClicked(): void {
     this.login.requireLogin().catch(e => {
-      if (!(e instanceof LoginDeclined)) {
+      if (!(e instanceof LoginDeclinedError)) {
         console.error(e);
       }
     });
@@ -1417,11 +1542,9 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     }
 
     if (menu === 'file') {
-      const listing: Future<ListCollectionsResponse> =
-          requestData('lat.trails.DataService/ListCollections', {});
-      listing.then(response => {
+      this.collection.outbox.listCollections().then(response => {
         const items =
-            fileMenu(response, this.state.collection !== undefined, this.store.isReadOnly(), {
+            fileMenu(response, this.hasSettings(), this.store.isReadOnly(), {
               newCollection: () => this.history.goTo('/'),
               openCollection: collection => this.openCollection(collection),
               openSettings: () => this.openSettings(),
@@ -1434,7 +1557,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
       this.openMenu(editMenu(this.store), trigger);
     } else if (menu === 'collection') {
       this.openMenu(
-          collectionMenu(this.state.collection !== undefined, this.store.isReadOnly(), {
+          collectionMenu(this.hasSettings(), this.store.isReadOnly(), {
             openSettings: () => this.openSettings(),
             importFiles: () => pickImportFiles(this.getTransfer()),
             exportFiles: () => exportFiles(this.getTransfer(), this.state.collection?.name),
@@ -1463,12 +1586,19 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     }
   }
 
+  // Settings change the collection on the server, which one made offline doesn't have yet.
+  private hasSettings(): boolean {
+    return this.state.collection !== undefined && !this.collection.isLocal();
+  }
+
   private getViewMenu(): MenuEntries {
     return viewMenu(
         getUnitSystem(),
         system => this.setUnitSystem(system),
         this.zoneChoice,
-        zone => this.chooseZone(zone));
+        zone => this.chooseZone(zone),
+        this.locator.isShowingLocation(),
+        show => this.locator.setShowLocation(show));
   }
 
   // A drawing tool would draw what the store drops.
@@ -1494,10 +1624,14 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
   }
 
   // Asks every time because the listing belongs to whoever is logged in and goes stale with every
-  // write. The request cache answers a repeat at once until a login or a write clears it.
+  // write. The request cache answers a repeat until a login or a write clears it.
   private loadLibrary(): void {
-    const loading: Future<ListCollectionsResponse> =
-        requestData('lat.trails.DataService/ListCollections', {});
+    const outbox = this.collection.outbox;
+    const loading: Future<Library> =
+        asFuture(outbox.listCollections().then(listing => ({
+          listing,
+          unsaved: outbox.getUnsavedIds(),
+        })));
     this.setLibrary(loading);
     // We store a new settled future because vdom caching sees the same Future object as unchanged
     // props and keeps rendering the loading page. A newer request wins over this one, or else the
@@ -1516,7 +1650,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
         });
   }
 
-  private setLibrary(library: Future<ListCollectionsResponse>): void {
+  private setLibrary(library: Future<Library>): void {
     this.updateState({...this.state, mobile: {...this.state.mobile, library}});
   }
 
@@ -1622,6 +1756,90 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
       timeSeconds: undefined,
     };
     this.addFeature(line);
+  }
+
+  // Keeps the map on where we are, watching it if we weren't already.
+  private follow(): void {
+    const position = this.locator.getPosition();
+    if (position) {
+      this.centerOn(position, /* closeIn= */ true);
+      this.setLocate('following');
+    } else {
+      this.setLocate('finding');
+    }
+  }
+
+  private setLocate(locate: LocateStatus): void {
+    if (this.state.locate !== locate) {
+      this.updateState({...this.state, locate});
+    }
+    this.mapController.setCenterLocked(isFollowing(locate));
+    this.locator.setFollowing(isFollowing(locate));
+  }
+
+  private positionChanged(position: Position|undefined): void {
+    if (!position) {
+      this.locationLayer.clear();
+      return;
+    }
+    this.locationLayer.setPosition(position);
+    const locate = this.state.locate;
+    if (locate === 'finding') {
+      this.follow();
+    } else if (locate === 'following' && !this.mapController.isMoving()) {
+      // Moving the camera mid-drag would yank the map out from under a finger, and the drag
+      // unfollows when it settles.
+      this.centerOn(position, /* closeIn= */ false);
+    }
+  }
+
+  // Follows by keeping the zoom, so that a pinch while following sticks.
+  private centerOn(position: Position, closeIn: boolean): void {
+    const camera = this.mapController.camera;
+    const zoom = camera.zoom;
+    // A move under a pixel shows nothing, and skipping it keeps GPS jitter from running MAP_MOVED
+    // and every layer's viewportChanged.
+    const [x0, y0] = camera.centerPixel;
+    const [x1, y1] =
+        projectS2LatLng(S2LatLng.fromDegrees(position.latDegrees, position.lngDegrees));
+    if (!closeIn && Math.hypot(x1 - x0, y1 - y0) * camera.worldRadius < 1) {
+      return;
+    }
+    this.mapController.setCamera({
+      lat: position.latDegrees,
+      lng: position.lngDegrees,
+      zoom: closeIn ? Math.max(zoom, LOCATE_MIN_ZOOM) : zoom,
+    });
+  }
+
+  private refreshUnsaved(): void {
+    const unsaved = this.collection.getFailure();
+    if (this.state.unsaved !== unsaved) {
+      this.updateState({...this.state, unsaved});
+    }
+  }
+
+  private refreshRecording(recorder: Recorder): void {
+    this.featureLayer.setTrack(recorder.getShown());
+    const recording = recorder.getState();
+    this.updateState({
+      ...this.state,
+      ...this.getSelectedLine(),
+      recording,
+      canRecord: !recording,
+    });
+  }
+
+  // The selected line's profile, and the shown track when it's the one selected since the store
+  // doesn't hold it
+  private getSelectedLine(): {
+    lineProfile: State['lineProfile'];
+    recordingLine: State['recordingLine'];
+  } {
+    const live = this.selected !== undefined ? this.store.get(this.selected) : undefined;
+    const shown = this.recorder?.getShown();
+    const recordingLine = !live && shown?.id === this.selected ? shown : undefined;
+    return {recordingLine, lineProfile: this.lineProfileFor(live ?? recordingLine)};
   }
 
   private getTransfer(): Transfer {
@@ -2099,7 +2317,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
         hoveredAncestors: new Set(this.store.getAncestors(this.state.features.hovered)),
       },
       history: {canUndo: this.store.canUndo, canRedo: this.store.canRedo},
-      lineProfile: this.lineProfileFor(live),
+      ...this.getSelectedLine(),
     });
   }
 
@@ -2149,7 +2367,8 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
             ? `This deletes the ${count} ${count === 1 ? 'item' : 'items'} in it for everyone `
                 + 'it is shared with.'
             : 'This cannot be undone.';
-    return this.dialog.display(ConfirmDeleteDialog({message, title: `Delete ${collection.name}?`}))
+    return this.dialog.display(
+        ConfirmDialog({action: 'Delete', message, title: `Delete ${collection.name}?`}))
         .then(() => {
           const deleted: Future<DeleteCollectionResponse> =
               requestData('lat.trails.DataService/DeleteCollection', {id: collection.id});
@@ -2187,7 +2406,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
                 .then(
                     () => {
                       // The login cookie still names the deleted user until /logout clears it.
-                      window.location.href = '/logout';
+                      logOut();
                     },
                     e => {
                       // A dismissed dialog rejects with nothing
@@ -2216,7 +2435,12 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
   private saveViewState(): void {
     const collection = this.state.collection;
     // File > Open puts the listing's collection in state before its hidden ids load.
-    if (!canEdit(collection) || this.state.collectionStatus !== 'loaded') {
+    //
+    // TODO(april): a collection made offline keeps its view state only until the page closes.
+    if (
+        !canEdit(collection)
+            || this.state.collectionStatus !== 'loaded'
+            || this.collection.isLocal()) {
       return;
     }
 
@@ -2476,6 +2700,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
           this.pointLayer,
           this.markerLayer,
           this.shapeLayer,
+          this.locationLayer,
           this.lineLayer,
           this.polygonLayer,
           this.measureLayer,

@@ -42,6 +42,7 @@ import {
 import { FeatureStore } from '../model/feature_store';
 import {
   EditableFeature,
+  EditableLine,
   EditablePoint,
   EditableShape,
   isShape,
@@ -49,6 +50,7 @@ import {
   snapshot,
 } from '../model/features';
 import { getIconImageId } from '../model/images';
+import { withDefaults } from '../model/schema';
 import { MARKER_RADIUS_PX, MARKER_STROKE, SNAP_RADIUS_PX, toE7Array } from '../tools/drawing_layer';
 import {
   createHandleTexture,
@@ -93,6 +95,7 @@ import { getLabelBox, LabelCollisions } from './label_collisions';
 // How far past a feature's drawn edge a click still lands on it
 const CLICK_SLOP_PX = 3;
 export const SELECTED_CASING = 0xFFFFFFFF as RgbaU32;
+const HIGHLIGHT_WIDENING_PX = 2;
 const HOVERED_CASING = 0xFFFFFF99 as RgbaU32;
 // A little wider than a default line, so it shows on the line rather than in it
 const GRAB_RADIUS_PX = 5;
@@ -246,6 +249,8 @@ export class FeatureLayer extends Layer {
   // Prefixed to everything this layer puts in the shared index
   private readonly producer: string;
   private hidden: ReadonlySet<string>;
+  // The recorder's track, which the store doesn't hold and so can't be edited
+  private track: EditableLine|undefined;
   private selected: string|undefined;
   // The feature under the pointer, on the map or in the list
   private hovered: string|undefined;
@@ -262,6 +267,9 @@ export class FeatureLayer extends Layer {
   // The dragged feature and the handles of the line being edited, which change on every pointer
   // move and would otherwise replan every line each time
   private readonly overlay: Plan;
+  // The recorder's track, which grows with every fix and would otherwise replan every line each
+  // time
+  private readonly trackPlan: Plan;
   // Marker strokes scale with the map but LineProgram radii are in pixels, so these replan on
   // every zoom.
   private readonly markers: Plan;
@@ -279,6 +287,7 @@ export class FeatureLayer extends Layer {
     generation: number;
     glyphs: number;
     hovered: string|undefined;
+    track: number;
     zoom: number;
   };
   // Only the pointer tool selects, drags, and edits, or else a drawing tool's clicks would also
@@ -327,6 +336,7 @@ export class FeatureLayer extends Layer {
     super(copyrights);
     this.producer = locations.producer();
     this.hidden = new Set();
+    this.track = undefined;
     this.selected = undefined;
     this.hovered = undefined;
     this.projected = new Map();
@@ -339,6 +349,8 @@ export class FeatureLayer extends Layer {
     this.fills = this.createPlan(64 * 1024, /* indexed= */ true);
     // A few hundred handles
     this.overlay = this.createPlan(16 * 1024);
+    // A few hours of fixes
+    this.trackPlan = this.createPlan(64 * 1024);
     // A few dozen strokes
     this.markers = this.createPlan(64 * 1024);
     this.markersZoom = -1;
@@ -357,6 +369,7 @@ export class FeatureLayer extends Layer {
       generation: -1,
       glyphs: -1,
       hovered: undefined,
+      track: -1,
       zoom: -1,
     };
     this.labelsIncomplete = false;
@@ -392,6 +405,27 @@ export class FeatureLayer extends Layer {
     this.refresh();
   }
 
+  setTrack(track: EditableLine|undefined): void {
+    const previous = this.track;
+    if (track === previous) {
+      return;
+    }
+
+    this.track = track;
+    const shown = this.visibleShapes.findIndex(shape => shape.feature.id === previous?.id);
+    const grown = track?.id === previous?.id && shown >= 0 ? this.getStyledTrack() : undefined;
+    const projected = grown && this.project(grown);
+    if (!projected) {
+      this.refresh();
+      return;
+    }
+
+    // The same track with more fixes, which replans only itself and the hover drawn over it
+    this.visibleShapes[shown] = projected;
+    this.publish();
+    this.replan(this.trackPlan, this.overlay);
+  }
+
   setSelected(id: string|undefined): void {
     if (id === this.selected) {
       return;
@@ -399,7 +433,7 @@ export class FeatureLayer extends Layer {
 
     this.selected = id;
     this.syncEditing();
-    this.replan(this.geometry, this.markers);
+    this.replan(this.geometry, this.trackPlan, this.markers);
   }
 
   setHovered(id: string|undefined): void {
@@ -494,6 +528,7 @@ export class FeatureLayer extends Layer {
         hit?.kind === 'line'
             && getLineKind(hit.data) === 'line'
             && hit.id !== this.editing
+            && this.store.get(hit.id) !== undefined
             && !this.store.isReadOnly();
     const line = grabbable ? this.projected.get(hit.id) : undefined;
     const nearest = line && nearestOnPolyline(line.points, at);
@@ -621,7 +656,7 @@ export class FeatureLayer extends Layer {
     } else {
       this.setDragging(undefined);
     }
-    this.replan(this.geometry, this.overlay, this.markers);
+    this.replan(this.geometry, this.trackPlan, this.overlay, this.markers);
     if (!dragging || !moved) {
       // An insert pressed and let go without moving was never a vertex.
       if (dragging?.kind === 'insert') {
@@ -723,6 +758,10 @@ export class FeatureLayer extends Layer {
       this.planGeometry();
       this.geometry.planned = this.geometry.generation;
     }
+    if (this.trackPlan.generation !== this.trackPlan.planned) {
+      this.planTrack();
+      this.trackPlan.planned = this.trackPlan.generation;
+    }
     if (this.overlay.generation !== this.overlay.planned) {
       this.planOverlay();
       this.overlay.planned = this.overlay.generation;
@@ -740,6 +779,7 @@ export class FeatureLayer extends Layer {
             || this.labelsPlanned.generation !== this.geometry.generation
             || this.labelsPlanned.glyphs !== GLYPHER.placementGeneration
             || this.labelsPlanned.hovered !== this.hovered
+            || this.labelsPlanned.track !== this.trackPlan.generation
             || this.labelsPlanned.zoom !== zoom) {
       this.planLabels(zoom);
       this.labelsPlanned = {
@@ -747,12 +787,14 @@ export class FeatureLayer extends Layer {
         generation: this.geometry.generation,
         glyphs: GLYPHER.placementGeneration,
         hovered: this.hovered,
+        track: this.trackPlan.generation,
         zoom,
       };
     }
 
     planner.add(this.fills.drawables);
     planner.add(this.geometry.drawables);
+    planner.add(this.trackPlan.drawables);
     planner.add(this.overlay.drawables);
     planner.add(this.markers.drawables);
     planner.add(this.circles.drawables);
@@ -827,7 +869,7 @@ export class FeatureLayer extends Layer {
   private startDrag(dragging: Drag): void {
     this.setDragging(dragging);
     this.grab = undefined;
-    this.replan(this.geometry, this.overlay, this.markers);
+    this.replan(this.geometry, this.trackPlan, this.overlay, this.markers);
   }
 
   // Republishes when the line out of the index changes.
@@ -953,7 +995,7 @@ export class FeatureLayer extends Layer {
   private settle(drag: LineDrag, source: EventSource): void {
     if (this.dragging === drag) {
       this.setDragging(undefined);
-      this.replan(this.geometry, this.overlay);
+      this.replan(this.geometry, this.trackPlan, this.overlay);
     }
     this.applyDrag(drag, source);
   }
@@ -1096,26 +1138,14 @@ export class FeatureLayer extends Layer {
     const schema = this.store.schema();
     const live = new Set<string>();
     this.visibleShapes = [];
-    for (const shape of [...this.store.lines(), ...this.store.polygons()]) {
-      // A shape no layer matches isn't drawn, so it isn't projected either and nothing can hit it.
-      const styled = getLook(schema, shape);
-      if (!styled) {
+    const track = this.getStyledTrack();
+    const shapes = [...this.store.lines(), ...this.store.polygons(), ...(track ? [track] : [])];
+    for (const shape of shapes) {
+      const projected = this.project(shape);
+      if (!projected) {
         continue;
       }
-      const {fill, ...look} = styled;
       live.add(shape.id);
-      let projected = this.projected.get(shape.id);
-      if (!projected || projected.latLngE7 !== shape.latLngE7) {
-        projected = projectShape(shape, look, fill);
-        this.projected.set(shape.id, projected);
-      }
-      projected.feature = shape;
-      projected.look = look;
-      if (projected.ring && fill !== undefined) {
-        projected.ring.fill = fill;
-      } else {
-        projected.marker = outlineOf(projected);
-      }
       if (this.isVisible(shape)) {
         this.visibleShapes.push(projected);
       }
@@ -1145,7 +1175,36 @@ export class FeatureLayer extends Layer {
     }
 
     this.publish();
-    this.replan(this.geometry, this.overlay, this.markers);
+    this.replan(this.geometry, this.trackPlan, this.overlay, this.markers);
+  }
+
+  // The track takes defaults the way the store does on the way in, so that it keeps its look once
+  // it's saved.
+  private getStyledTrack(): EditableLine|undefined {
+    return this.track && {...this.track, data: withDefaults(this.store.schema(), this.track)};
+  }
+
+  // A shape no layer matches isn't drawn, so it isn't projected either and nothing can hit it.
+  private project(shape: EditableShape): ProjectedShape|undefined {
+    const styled = getLook(this.store.schema(), shape);
+    if (!styled) {
+      return undefined;
+    }
+
+    const {fill, ...look} = styled;
+    let projected = this.projected.get(shape.id);
+    if (!projected || projected.latLngE7 !== shape.latLngE7) {
+      projected = projectShape(shape, look, fill);
+      this.projected.set(shape.id, projected);
+    }
+    projected.feature = shape;
+    projected.look = look;
+    if (projected.ring && fill !== undefined) {
+      projected.ring.fill = fill;
+    } else {
+      projected.marker = outlineOf(projected);
+    }
+    return projected;
   }
 
   // Puts visible lines and polygon rings into the index so that drawing snaps onto them and routes
@@ -1201,8 +1260,21 @@ export class FeatureLayer extends Layer {
   private planGeometry(): void {
     const dragging = this.dragging;
     const dragged = dragging?.kind === 'point' ? dragging.point.id : dragging?.line.feature.id;
-    const lines = this.visibleShapes.filter(l => l.feature.id !== dragged && !l.marker);
-    const selectedLine = this.selected !== dragged ? this.visibleLine(this.selected) : undefined;
+    const track = this.track?.id;
+    this.planFills();
+    this.planLines(
+        this.geometry,
+        this.visibleShapes.filter(l =>
+            l.feature.id !== dragged && l.feature.id !== track && !l.marker));
+  }
+
+  private planTrack(): void {
+    const track = this.visibleLine(this.track?.id);
+    this.planLines(this.trackPlan, track ? [track] : []);
+  }
+
+  private planLines(plan: Plan, lines: ProjectedShape[]): void {
+    const selectedLine = lines.find(line => line.feature.id === this.selected);
     let needed = 0;
     for (const line of lines) {
       const copies = line.look.halo === undefined ? 1 : 2;
@@ -1212,8 +1284,7 @@ export class FeatureLayer extends Layer {
       needed += LineProgram.bytesNeeded(selectedLine.points.length / 2);
     }
 
-    this.planFills();
-    const batch = new ShapeBatch(this.geometry, needed, this.renderer);
+    const batch = new ShapeBatch(plan, needed, this.renderer);
     for (const line of lines) {
       const {casing, halo, pattern, stroke, widthPx} = line.look;
       if (halo !== undefined) {
@@ -1226,7 +1297,7 @@ export class FeatureLayer extends Layer {
       batch.push(
           stroke,
           SELECTED_CASING,
-          lineRadius(selectedLine) + 2,
+          lineRadius(selectedLine) + HIGHLIGHT_WIDENING_PX,
           selectedLine.points,
           Z_SELECTED_LINE,
           pattern);
@@ -1314,7 +1385,7 @@ export class FeatureLayer extends Layer {
       batch.push(
           stroke,
           HOVERED_CASING,
-          lineRadius(hoveredLine) + 2,
+          lineRadius(hoveredLine) + HIGHLIGHT_WIDENING_PX,
           hoveredLine.points,
           Z_SELECTED_LINE,
           pattern);
@@ -1324,7 +1395,7 @@ export class FeatureLayer extends Layer {
       batch.push(
           line.look.stroke,
           SELECTED_CASING,
-          lineRadius(line) + 2,
+          lineRadius(line) + HIGHLIGHT_WIDENING_PX,
           vertexDrag.points,
           Z_DRAGGED,
           line.look.pattern);
@@ -1337,7 +1408,7 @@ export class FeatureLayer extends Layer {
       batch.push(
           line.look.stroke,
           SELECTED_CASING,
-          lineRadius(line) + 2,
+          lineRadius(line) + HIGHLIGHT_WIDENING_PX,
           reroutePoints,
           Z_DRAGGED,
           line.look.pattern);
@@ -1376,11 +1447,14 @@ export class FeatureLayer extends Layer {
       const color = line.look.stroke;
       if (id === dragging?.line.feature.id) {
         const moved = {...outline, points: translate(outline.points, dragging.by)};
-        batch.pushMarker(color, SELECTED_CASING, moved, 2, worldRadius, Z_DRAGGED);
+        batch.pushMarker(
+            color, SELECTED_CASING, moved, HIGHLIGHT_WIDENING_PX, worldRadius, Z_DRAGGED);
       } else if (id === this.selected) {
-        batch.pushMarker(color, SELECTED_CASING, outline, 2, worldRadius, Z_SELECTED_LINE);
+        batch.pushMarker(
+            color, SELECTED_CASING, outline, HIGHLIGHT_WIDENING_PX, worldRadius, Z_SELECTED_LINE);
       } else if (id === this.hovered) {
-        batch.pushMarker(color, HOVERED_CASING, outline, 2, worldRadius, Z_SELECTED_LINE);
+        batch.pushMarker(
+            color, HOVERED_CASING, outline, HIGHLIGHT_WIDENING_PX, worldRadius, Z_SELECTED_LINE);
       } else {
         batch.pushMarker(color, color, outline, 0, worldRadius, Z_LINE);
       }

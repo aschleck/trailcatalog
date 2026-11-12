@@ -7,7 +7,7 @@ import postgres from 'postgres';
 
 import { checkExists } from 'external/dev_april_corgi+/js/common/asserts';
 import { PageOptions, serve } from 'external/dev_april_corgi+/js/server/server';
-import { TRAILS_LAT_SCHEMA } from 'java/lat/trails/wire/wire';
+import { PRODUCTION_ORIGIN, TRAILS_LAT_SCHEMA } from 'java/lat/trails/wire/wire';
 
 import { App } from '../client/app';
 import { DEFAULT_DESCRIPTION } from '../client/overview_element';
@@ -16,6 +16,7 @@ import { STATIC_PREFIX } from './assets';
 import { LoginEnforcer } from './auth';
 import { Encrypter } from './encrypter';
 import * as oidc from './oidc';
+import { renderPage } from './page';
 import { privacyHtml, securityTxt } from './policies';
 
 declare module 'fastify' {
@@ -108,40 +109,20 @@ async function initialize(server: FastifyInstance): Promise<void> {
   await oidc.addProviders(server, encrypter, loginEnforcer, sql);
 }
 
-const ORIGIN = 'https://trails.lat';
 
 function page(
     {canonicalPath, content, description, escapedData, indexable, title}: PageOptions): string {
-  return `
-<!DOCTYPE html>
-<html dir="ltr" lang="en" class="h-full">
-  <head>
-    <meta charset="utf-8"/>
-    <title>${title}</title>
-    <meta name="description" content="${description ?? DEFAULT_DESCRIPTION}">
-    ${canonicalPath === undefined ? '' : `<link rel="canonical" href="${ORIGIN}${canonicalPath}">`}
-    ${indexable ? '' : '<meta name="robots" content="noindex">'}
-    <meta
-        name="viewport"
-        content="height=device-height, initial-scale=1, maximum-scale=1, minimum-scale=1, width=device-width" />
-    <link rel="stylesheet" type="text/css" href="${STATIC_PREFIX}/client.css" />
-    <link rel="icon" href="/static/favicon.webp" type="image/webp" />
-  </head>
-  <body class="h-full">
-    <div id="root" class="h-full">${content}</div>
-    <script>
-      ${DEBUG ? 'window._DEBUG=true;' : ''}
-      window.LOGIN_PROVIDERS=${JSON.stringify(oidc.CONFIGURED_PROVIDERS)};
-      window.INITIAL_DATA=${escapedData};
-    </script>
-    <script type="module" src="${STATIC_PREFIX}/client.js"></script>
-    <script
-        async
-        data-goatcounter="https://trails-lat.goatcounter.com/count"
-        src="//gc.zgo.at/count.js"></script>
-  </body>
-</html>
-`;
+  return renderPage({
+    app: false,
+    canonicalUrl: canonicalPath === undefined ? undefined : `${PRODUCTION_ORIGIN}${canonicalPath}`,
+    content,
+    debug: DEBUG,
+    description: description ?? DEFAULT_DESCRIPTION,
+    escapedData,
+    indexable,
+    staticPrefix: STATIC_PREFIX,
+    title,
+  });
 }
 
 // Node exits on an unhandled rejection, and a render that drops one would take every other request

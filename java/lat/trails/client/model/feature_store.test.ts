@@ -194,7 +194,7 @@ function versionOf(entry: SaveEntry): bigint {
   return entry.kind === 'schema' ? entry.schema.version : entry.feature.version;
 }
 
-function unexpected(e: unknown): void {
+function unexpected(e: unknown): never {
   throw e;
 }
 

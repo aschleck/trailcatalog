@@ -13,6 +13,8 @@ export const DATA_CHANGED = declareEvent<{}>('data_changed');
 export const MAP_MOVED = declareEvent<{
   center: S2LatLng;
   zoom: number;
+  // Whether somebody dragged the map since it last settled, rather than only the page moving it
+  panned: boolean;
 }>('map_moved');
 
 // A click that no layer claimed, so the page can offer what lies under it

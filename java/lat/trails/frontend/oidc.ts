@@ -16,6 +16,7 @@ import {
 import postgres from 'postgres';
 
 import { checkExists } from 'external/dev_april_corgi+/js/common/asserts';
+import { APP_LOGIN_CALLBACK } from 'java/lat/trails/wire/wire';
 
 import { loginPage } from '../client/login/login_page';
 import { ACKNOWLEDGED, LOGIN_CHANNEL, SIGNED_IN } from '../client/login/login_popup';
@@ -29,6 +30,12 @@ const OIDC_COOKIE = 'oidc';
 
 // We mint a secret for each exchange, so it only has to outlive one request.
 const APPLE_SECRET_LIFETIME_S = 5 * 60;
+
+// The app redeems its code as soon as its login browser closes.
+const APP_CODE_LIFETIME_MS = 2 * 60 * 1000;
+
+// What a base64url SHA-256 PKCE challenge looks like
+const APP_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 // A login without a return path usually runs in a popup so the page underneath keeps its state.
 // window.opener can't tell us whether it did, because OpenStreetMap's Cross-Origin-Opener-Policy
@@ -128,12 +135,23 @@ interface PendingLogin {
   codeVerifier: string|undefined;
   // Where to go after logging in, or undefined to finish a popup
   returnTo: string|undefined;
+  // The challenge of the app page that asked for this login, see addAppExchange
+  appChallenge: string|undefined;
+}
+
+// The code the app gets back on APP_LOGIN_CALLBACK, encrypted so nobody can mint one. It has its
+// own encryption purpose because it carries the login cookie's fields, or else anyone who saw the
+// callback URL could set the code as their cookie without the verifier.
+interface AppLoginCode {
+  challenge: string;
+  created: number;
+  id: string;
 }
 
 const CONFIG: LoginConfig = JSON.parse(checkExists(process.env.LOGIN_PROVIDERS));
 
 // In the order the login dialog and page list them
-export const CONFIGURED_PROVIDERS =
+const CONFIGURED_PROVIDERS =
     (Object.keys(PROVIDER_IDENTITIES) as ProviderName[]).filter(name => CONFIG[name]);
 
 export async function addProviders(
@@ -144,6 +162,13 @@ export async function addProviders(
   for (const name of CONFIGURED_PROVIDERS) {
     await addProvider(name, fastify, encrypter, loginEnforcer, sql);
   }
+  addAppExchange(fastify, encrypter, loginEnforcer);
+
+  // The login dialog asks for these rather than reading them from the page because the apps' bundled
+  // page has no template to fill them into.
+  fastify.get('/login/providers', async (request, reply) => {
+    reply.send(CONFIGURED_PROVIDERS);
+  });
 
   fastify.get('/login', async (request, reply) => {
     const returnTo = returnPath(request);
@@ -188,12 +213,18 @@ async function addProvider(
   }
 
   fastify.get(`/login/${name}`, async (request, reply) => {
+    // A login the app asked for that finished as a browser login would leave the app waiting.
+    const appChallenge = (request.query as {app?: string}).app;
+    if (appChallenge !== undefined && !APP_CHALLENGE_PATTERN.test(appChallenge)) {
+      return reply.code(400).send();
+    }
     const pending: PendingLogin = {
       state: randomState(),
       codeVerifier: provider.pkce ? randomPKCECodeVerifier() : undefined,
       returnTo: returnPath(request),
+      appChallenge,
     };
-    reply.setCookie(OIDC_COOKIE, encrypter.encrypt(JSON.stringify(pending)), {
+    reply.setCookie(OIDC_COOKIE, encrypter.encrypt(JSON.stringify(pending), 'oidcCookie'), {
       httpOnly: true,
       sameSite: provider.formPost ? 'none' : 'lax',
       secure: provider.formPost,
@@ -216,7 +247,7 @@ async function addProvider(
 
   const callback = async (request: FastifyRequest, reply: FastifyReply) => {
     const pending: PendingLogin =
-        JSON.parse(encrypter.decrypt(checkExists(request.cookies[OIDC_COOKIE])));
+        JSON.parse(encrypter.decrypt(checkExists(request.cookies[OIDC_COOKIE]), 'oidcCookie'));
     reply.clearCookie(OIDC_COOKIE);
 
     const body = request.body as CallbackBody;
@@ -270,6 +301,15 @@ async function addProvider(
       return created.id as string;
     });
 
+    if (pending.appChallenge) {
+      // The cookie belongs in the app's WebView rather than this browser, so the app's page trades
+      // the code for it.
+      const code: AppLoginCode = {challenge: pending.appChallenge, created: Date.now(), id: userId};
+      const encrypted = encodeURIComponent(encrypter.encrypt(JSON.stringify(code), 'appLoginCode'));
+      reply.redirect(`${APP_LOGIN_CALLBACK}?code=${encrypted}`);
+      return;
+    }
+
     loginEnforcer.createFreshLogin(userId, reply);
     if (pending.returnTo) {
       reply.redirect(pending.returnTo);
@@ -292,6 +332,39 @@ async function addProvider(
   } else {
     fastify.get(`/login/${name}/callback`, callback);
   }
+}
+
+// Logs in the app's WebView, which can't run the provider's login itself because Google refuses
+// WebViews. The app opens the login in a browser (an Auth Tab on Android, an
+// ASWebAuthenticationSession on iOS) with the page's PKCE challenge, the callback sends that
+// browser to APP_LOGIN_CALLBACK with a code, and the page posts the code with its verifier here for
+// the cookie. Another app that claims the scheme and catches the code can't redeem it without the
+// verifier.
+//
+// The code isn't single use, which would need us to store it. Replaying it needs the verifier too,
+// and that never leaves the page.
+function addAppExchange(
+    fastify: FastifyInstance, encrypter: Encrypter, loginEnforcer: LoginEnforcer): void {
+  fastify.post('/login/app', async (request, reply) => {
+    const {code, verifier} = (request.body ?? {}) as {code?: unknown; verifier?: unknown};
+    if (typeof code !== 'string' || typeof verifier !== 'string') {
+      return reply.code(400).send();
+    }
+
+    let login: AppLoginCode;
+    try {
+      login = JSON.parse(encrypter.decrypt(code, 'appLoginCode'));
+    } catch {
+      return reply.code(403).send();
+    }
+    if (Date.now() >= login.created + APP_CODE_LIFETIME_MS
+        || await calculatePKCECodeChallenge(verifier) !== login.challenge) {
+      return reply.code(403).send();
+    }
+
+    loginEnforcer.createFreshLogin(login.id, reply);
+    return reply.code(204).send();
+  });
 }
 
 // Reads the return query parameter, keeping only a path on our own origin or else the login would

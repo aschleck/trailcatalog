@@ -220,7 +220,8 @@ function FieldRow({drop, field, iconColor, kind, newOption}: {
         data={{field: field.id, kind}}
         unboundEvents={{dragover: 'fieldDraggedOver', drop: 'fieldDropped'}}
     >
-      <div className="flex gap-1 items-center">
+      {/* Phones have no room for the default beside the name, so it wraps underneath. */}
+      <div className="flex flex-wrap gap-1 items-center sm:flex-nowrap">
         <span
             ariaLabel={`Drag to reorder ${field.label}`}
             className="
@@ -250,7 +251,7 @@ function FieldRow({drop, field, iconColor, kind, newOption}: {
         </span>
         <Input
             {...bound}
-            className={QUIET_TEXT_BOX}
+            className={`${QUIET_TEXT_BOX} basis-0`}
             forceValue={true}
             value={field.label}
             unboundEvents={{corgi: [[CHANGED, 'fieldLabelChanged']]}}
@@ -260,7 +261,20 @@ function FieldRow({drop, field, iconColor, kind, newOption}: {
         >
           {TYPE_LABELS[field.type]}
         </span>
-        <div className="flex gap-2 items-center shrink-0 w-48">
+        <div
+            className="
+                flex
+                gap-2
+                items-center
+                order-last
+                pl-6
+                shrink-0
+                sm:order-none
+                sm:pl-0
+                sm:w-48
+                w-full
+            "
+        >
           <FieldInput
               compact={false}
               field={field}

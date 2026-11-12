@@ -57,7 +57,7 @@ export function privacyHtml(): string {
   </head>
   <body>
 <h1>Privacy Policy for trails.lat</h1>
-<p>Effective Date: November 9, 2026 | Last Updated: November 9, 2026</p>
+<p>Effective Date: November 9, 2026 | Last Updated: November 11, 2026</p>
 <h2>Introduction</h2>
 <p>
   This Privacy Policy describes the personal data that <strong>trails.lat</strong>, accessible from
@@ -112,12 +112,17 @@ export function privacyHtml(): string {
   the camera used to take them. Anyone with access to the collection a photo is in can see it and
   where it was taken.
 </p>
-<p><strong>4. Recorded Tracks</strong></p>
+<p><strong>4. Location</strong></p>
 <p>
-  The App collects your device's location only after you start recording a track, and stops when
-  you stop recording. While you record, we collect your device's precise location, including while
-  the App is in the background, and the time of each recorded point. Anyone with access to the
-  collection you save a track to can see it.
+  When you choose to show your location on the map, the App or your browser reads your device's
+  location and heading to draw your position. This location stays on your device and is not sent
+  to us.
+</p>
+<p>
+  When you start recording a track, the App collects your device's precise location and the time
+  of each recorded point, including while the App is in the background, and stops when you stop
+  recording. The App keeps the track on your device until it is saved to the collection you chose.
+  Anyone with access to that collection can see it.
 </p>
 <p><strong>5. Server Logs</strong></p>
 <p>
@@ -190,29 +195,39 @@ export function privacyHtml(): string {
       <td>Deleted when the login completes</td>
     </tr>
     <tr>
-      <td><code>sidebar</code></td>
+      <td><code>preferences</code></td>
       <td>Preference</td>
-      <td>Which sidebar sections you left open</td>
-      <td>1 year</td>
-    </tr>
-    <tr>
-      <td><code>time_zone</code></td>
-      <td>Preference</td>
-      <td>Whether times are shown in your device's time zone or the map's</td>
-      <td>1 year</td>
-    </tr>
-    <tr>
-      <td><code>unit_system</code></td>
-      <td>Preference</td>
-      <td>Whether distances are shown in metric or imperial units</td>
+      <td>
+        Remembers your view preferences: time zone, units, sidebar state, and whether to show your
+        location
+      </td>
       <td>1 year</td>
     </tr>
   </tbody>
 </table>
-<p>
-  trails.lat also stores some of your preferences in your browser's local storage, and temporary
-  login data in its session storage.
-</p>
+<p>trails.lat also stores the following data on your device.</p>
+<ul>
+  <li>
+    <strong>Local storage:</strong>
+    Custom colors you create, and the map position and collection you last viewed.
+  </li>
+  <li>
+    <strong>Session storage:</strong>
+    Temporary data used while you log in or accept an invitation.
+  </li>
+  <li>
+    <strong>IndexedDB:</strong>
+    Your name and profile picture, copies of the collections you have opened, and changes you have
+    made that have not yet been saved to our servers, so that trails.lat works without a connection.
+    Logging out deletes the copies of your account and collections. Unsaved changes remain until
+    they are saved or you discard them.
+  </li>
+  <li>
+    <strong>App storage:</strong>
+    Tracks you record, until they are saved to a collection.
+  </li>
+</ul>
+<p>You can delete this data by clearing site data in your browser or by uninstalling the App.</p>
 <p>You can delete cookies through your browser settings.</p>
 <h2>Social Login and Third-Party Authentication</h2>
 <p>You may log in with the following providers. We receive the data listed for each.</p>
