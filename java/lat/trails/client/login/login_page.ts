@@ -14,7 +14,7 @@ export function loginPage(
           </span>
         </a>`);
   return `<!DOCTYPE html>
-<html dir="ltr" lang="en" class="h-full">
+<html dir="ltr" lang="en" class="h-full" translate="no">
   <head>
     <meta charset="utf-8"/>
     <title>Log in - trails.lat</title>

@@ -52,7 +52,7 @@ Canonical: ${ORIGIN}/.well-known/security.txt
 function page({canonicalPath, content, description, escapedData, title}: PageOptions): string {
   return `
 <!DOCTYPE html>
-<html dir="ltr" lang="en" class="h-full">
+<html dir="ltr" lang="en" class="h-full" translate="no">
   <head>
     <meta charset="utf-8"/>
     <title>${title}</title>
