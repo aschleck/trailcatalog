@@ -2,7 +2,6 @@ package org.trailcatalog.models
 
 fun main() {
   println("export const ENUM_SIZE = ${ENUM_SIZE};")
-  println("export const CLIMB_THRESHOLD_METERS = ${CLIMB_THRESHOLD_METERS};")
   println("export const ELEVATION_MAX_ZOOM = ${ELEVATION_MAX_ZOOM};")
 
   println("""

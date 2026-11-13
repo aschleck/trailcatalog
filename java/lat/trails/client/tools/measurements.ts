@@ -1,5 +1,5 @@
-import { CLIMB_THRESHOLD_METERS, ELEVATION_MAX_ZOOM } from 'java/org/trailcatalog/models/categories';
-import { SimpleS2 } from 'java/org/trailcatalog/s2';
+import { ELEVATION_MAX_ZOOM } from 'java/org/trailcatalog/models/categories';
+import { ClimbCounter, SimpleS2 } from 'java/org/trailcatalog/s2';
 import {
   formatDistance as formatUnitDistance,
   formatHeight as formatUnitHeight,
@@ -180,8 +180,8 @@ export function profileStats(meters: ArrayLike<number>): ProfileStats {
   }
   const sorted = Array.from(meters).sort((a, b) => a - b);
   return {
-    upMeters: climb.upMeters,
-    downMeters: climb.downMeters,
+    upMeters: climb.getUpMeters(),
+    downMeters: climb.getDownMeters(),
     minMeters: sorted[0] ?? 0,
     medianMeters: sorted[Math.floor(sorted.length / 2)] ?? 0,
     maxMeters: sorted[sorted.length - 1] ?? 0,
@@ -196,48 +196,10 @@ export function cumulativeClimb(meters: ArrayLike<number>):
   const downMeters = [];
   for (let i = 0; i < meters.length; ++i) {
     climb.add(meters[i]);
-    upMeters.push(climb.upMeters);
-    downMeters.push(climb.downMeters);
+    upMeters.push(climb.getUpMeters());
+    downMeters.push(climb.getDownMeters());
   }
   return {upMeters, downMeters};
-}
-
-// Follows the running peak or valley and only turns around once the elevation has come back
-// CLIMB_THRESHOLD_METERS from it, so a peak counts in full and a wobble counts not at all.
-// Keep in sync with CalculateWayElevations#ClimbCounter.
-class ClimbCounter {
-  upMeters = 0;
-  downMeters = 0;
-  // The running peak or valley, or the first elevation until the line has moved far enough to
-  // have a direction
-  private extreme = NaN;
-  private rising: boolean|undefined = undefined;
-
-  // Returns the climb or descent this elevation counted
-  add(meters: number): number {
-    if (Number.isNaN(this.extreme)) {
-      this.extreme = meters;
-      return 0;
-    } else if (
-        meters > this.extreme
-            && (this.rising === true || meters - this.extreme >= CLIMB_THRESHOLD_METERS)) {
-      const rise = meters - this.extreme;
-      this.upMeters += rise;
-      this.extreme = meters;
-      this.rising = true;
-      return rise;
-    } else if (
-        meters < this.extreme
-            && (this.rising === false || this.extreme - meters >= CLIMB_THRESHOLD_METERS)) {
-      const fall = this.extreme - meters;
-      this.downMeters += fall;
-      this.extreme = meters;
-      this.rising = false;
-      return fall;
-    } else {
-      return 0;
-    }
-  }
 }
 
 // https://en.wikipedia.org/wiki/Haversine_formula

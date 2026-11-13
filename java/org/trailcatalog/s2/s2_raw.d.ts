@@ -3,6 +3,13 @@ import { ArrayList, S1Angle, S2CellId }
 
 export * from 'external/com_google_geometry_s2+/js/documented/index.js';
 
+export class ClimbCounter {
+  constructor();
+  add(meters: number): number;
+  getDownMeters(): number;
+  getUpMeters(): number;
+}
+
 export class SimpleS2 {
   private constructor();
   static EARTH_RADIUS_METERS: number;

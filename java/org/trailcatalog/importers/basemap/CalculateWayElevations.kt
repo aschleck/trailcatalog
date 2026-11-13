@@ -12,7 +12,7 @@ import org.trailcatalog.importers.pbf.Way
 import org.trailcatalog.importers.pipeline.PTransformer
 import org.trailcatalog.importers.pipeline.collections.Emitter
 import org.trailcatalog.importers.pipeline.collections.PEntry
-import org.trailcatalog.models.CLIMB_THRESHOLD_METERS
+import org.trailcatalog.s2.ClimbCounter
 import org.trailcatalog.s2.earthMetersToAngle
 
 class CalculateWayElevations
@@ -50,7 +50,7 @@ private fun calculateProfile(way: Way, resolver: DemResolver): Profile {
   // threshold leaves out of the climb.
   fun step(radians: Double, height: Float) {
     heldMeters += S2Earth.radiansToMeters(radians)
-    val rise = climb.add(height)
+    val rise = climb.add(height.toDouble())
     if (rise > 0) {
       totalMeters += Math.hypot(heldMeters, rise)
       heldMeters = 0.0
@@ -62,7 +62,7 @@ private fun calculateProfile(way: Way, resolver: DemResolver): Profile {
   // TODO(april): this actually isn't a bad default because if we have no elevation it likely is
   // at sea-level. But should we think about this more?
   var last = resolver.query(S2LatLng(points[0])) ?: 0f
-  climb.add(last)
+  climb.add(last.toDouble())
   val profile = ArrayList<Float>()
   var sampleIndex = 0
   while (current < points.size - 1) {
@@ -112,42 +112,4 @@ private fun calculateProfile(way: Way, resolver: DemResolver): Profile {
       up=climb.upMeters,
       length=totalMeters,
       profile=profile)
-}
-
-// Follows the running peak or valley and only turns around once the elevation has come back
-// CLIMB_THRESHOLD_METERS from it, so a peak counts in full and a wobble counts not at all.
-// Keep in sync with measurements.ts#ClimbCounter.
-class ClimbCounter {
-
-  var upMeters = 0.0
-    private set
-  var downMeters = 0.0
-    private set
-  // The running peak or valley, or the first elevation until the way has moved far enough to have
-  // a direction
-  private var extreme = Double.NaN
-  private var rising: Boolean? = null
-
-  /** Returns the climb or descent this elevation counted, which is 0 or positive either way. */
-  fun add(meters: Float): Double {
-    val z = meters.toDouble()
-    if (extreme.isNaN()) {
-      extreme = z
-      return 0.0
-    } else if (z > extreme && (rising == true || z - extreme >= CLIMB_THRESHOLD_METERS)) {
-      val rise = z - extreme
-      upMeters += rise
-      extreme = z
-      rising = true
-      return rise
-    } else if (z < extreme && (rising == false || extreme - z >= CLIMB_THRESHOLD_METERS)) {
-      val fall = extreme - z
-      downMeters += fall
-      extreme = z
-      rising = false
-      return fall
-    } else {
-      return 0.0
-    }
-  }
 }

@@ -38,7 +38,7 @@ j2cl_application(
         "--language_in=ECMASCRIPT_2020",
         "--language_out=ECMASCRIPT_2020",
     ],
-    output_wrapper = s2_output_wrapper(extra_exports = ["SimpleS2"]),
+    output_wrapper = s2_output_wrapper(extra_exports = ["ClimbCounter", "SimpleS2"]),
     deps = [
         ":s2-j2cl",
     ],

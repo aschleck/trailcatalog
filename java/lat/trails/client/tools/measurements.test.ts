@@ -76,31 +76,6 @@ test('summarizes a profile', () => {
   });
 });
 
-test('ignores wobbles smaller than the climb threshold', () => {
-  expect(profileStats([100, 101, 100, 101, 104, 100, 101])).toMatchObject({
-    upMeters: 0,
-    downMeters: 0,
-  });
-});
-
-test('counts a peak in full', () => {
-  expect(profileStats([0, 2, 4, 6, 8, 10, 8, 6, 4, 2, 0])).toMatchObject({
-    upMeters: 10,
-    downMeters: 10,
-  });
-});
-
-test('reports a noisy descent as the descent alone', () => {
-  // A meter of flicker on every other sample over a 20 m drop, like a recording rounded to meters
-  const meters = [];
-  for (let i = 0; i <= 200; ++i) {
-    meters.push(100 - i / 10 + (i % 2));
-  }
-  const stats = profileStats(meters);
-  expect(stats.upMeters).toBe(0);
-  expect(stats.downMeters).toBeCloseTo(20, 5);
-});
-
 test('accumulates climb and descent up to each sample', () => {
   expect(cumulativeClimb([100, 120, 110, 150, 140])).toEqual({
     upMeters: [0, 20, 20, 60, 60],

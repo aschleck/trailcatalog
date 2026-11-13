@@ -12,3 +12,14 @@ kt_jvm_test(
         "@maven//:org_junit_jupiter_junit_jupiter",
     ],
 )
+
+kt_jvm_test(
+    name = "climb_counter",
+    srcs = glob(["*.kt"]),
+    test_class = "org.trailcatalog.s2.ClimbCounterTest",
+    deps = [
+        "//java/org/trailcatalog/s2:s2-java",
+        "@maven//:com_google_truth_truth",
+        "@maven//:org_junit_jupiter_junit_jupiter",
+    ],
+)
