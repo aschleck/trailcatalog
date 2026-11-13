@@ -578,9 +578,11 @@ export function UnsavedChip({unsaved}: {unsaved: SaveFailure}) {
  * A modal sheet over the map with what's drawn on it: the open collection's features and the map
  * layers.
  */
-export function LayersSheet({collection, layers, segment}: {
+export function LayersSheet({collection, controls, layers, segment}: {
   // The feature list, when a collection is open
   collection: corgi.VElementOrPrimitive|undefined;
+  // Buttons for the feature list, like New folder
+  controls: corgi.VElementOrPrimitive|undefined;
   layers: corgi.VElementOrPrimitive;
   segment: LayersSegment;
 }) {
@@ -613,6 +615,10 @@ export function LayersSheet({collection, layers, segment}: {
                 <Segment active={shown === 'layers'} label="Map layers" segment="layers" />
               </div>
             : <span className="grow pl-2 text-xl">Layers</span>
+        }
+        {shown === 'collection' && controls
+            ? <div className="[&_button]:p-3 shrink-0">{controls}</div>
+            : ''
         }
         <button
             ariaLabel="Close"
@@ -726,43 +732,55 @@ export function LibraryPage({library, user}: {
   user: User|undefined;
 }) {
   let content;
-  if (!user) {
-    content =
-        <div className="flex flex-col gap-4 items-start px-6 py-4">
-          <span className="text-on-surface-variant">Log in to see your collections.</span>
-          <button
-              className="
-                  bg-primary
-                  font-medium
-                  h-10
-                  ios:font-semibold!
-                  ios:h-11!
-                  ios:rounded-xl!
-                  px-6
-                  rounded-full
-                  text-on-primary
-              "
-              unboundEvents={{click: 'loginClicked'}}
-          >
-            Log in
-          </button>
-        </div>;
-  } else if (!library?.finished) {
+  if (!library?.finished) {
     content = <div className="px-6 py-4 text-on-surface-variant">Loading…</div>;
   } else if (!library.ok) {
     content = <div className="px-6 py-4 text-on-surface-variant">Couldn't load collections</div>;
   } else {
     const {listing, unsaved} = library.value();
-    content = <>
-      <LibrarySection collections={listing.collections} label="Yours" unsaved={unsaved} />
-      <LibrarySection collections={listing.shared} label="Shared with you" unsaved={unsaved} />
-    </>;
+    content =
+        listing.collections.length === 0 && listing.shared.length === 0
+            ? <div className="px-6 py-4 text-on-surface-variant">No collections</div>
+            : <>
+              <LibrarySection collections={listing.collections} label="Yours" unsaved={unsaved} />
+              <LibrarySection
+                  collections={listing.shared}
+                  label="Shared with you"
+                  unsaved={unsaved}
+              />
+            </>;
   }
 
   return <>
     <Page>
       <div className="ios:font-bold ios:px-4! ios:text-[34px]! px-6 py-4 text-[22px]">Library</div>
-      <div className="grow min-h-0 overflow-y-auto overscroll-contain">{content}</div>
+      <div className="grow min-h-0 overflow-y-auto overscroll-contain">
+        {content}
+        {user
+            ? ''
+            : <div className="flex flex-col gap-4 items-start px-6 py-4">
+                <span className="text-on-surface-variant">
+                  Log in to see the collections on your account.
+                </span>
+                <button
+                    className="
+                        bg-primary
+                        font-medium
+                        h-10
+                        ios:font-semibold!
+                        ios:h-11!
+                        ios:rounded-xl!
+                        px-6
+                        rounded-full
+                        text-on-primary
+                    "
+                    unboundEvents={{click: 'loginClicked'}}
+                >
+                  Log in
+                </button>
+              </div>
+        }
+      </div>
     </Page>
   </>;
 }

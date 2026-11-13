@@ -1,7 +1,7 @@
 import { S2LatLng } from 'java/org/trailcatalog/s2';
 import { EventSource, Layer } from 'js/map/layer';
 
-import { POINT_PLACED, TOOL_REQUESTED } from '../model/events';
+import { POINT_PLACED } from '../model/events';
 
 /** Turns clicks into points while the point tool is up. */
 export class PointToolLayer extends Layer {
@@ -34,14 +34,5 @@ export class PointToolLayer extends Layer {
   // click.
   override hover(point: S2LatLng, source: EventSource): boolean {
     return this.active;
-  }
-
-  override keyPressed(key: string, source: EventSource): boolean {
-    if (!this.active || key !== 'Escape') {
-      return false;
-    }
-
-    source.trigger(TOOL_REQUESTED, {tool: 'pointer'});
-    return true;
   }
 }

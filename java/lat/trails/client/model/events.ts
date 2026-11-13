@@ -86,7 +86,3 @@ export const SKY_PINS_MOVED = declareEvent<{
   pin: string;
   subject: string;
 }>('sky_pins_moved');
-
-export const TOOL_REQUESTED = declareEvent<{
-  tool: Tool;
-}>('tool_requested');

@@ -82,7 +82,6 @@ import {
   POLYGON_DRAWN,
   SKY_PINS_MOVED,
   Tool,
-  TOOL_REQUESTED,
 } from './model/events';
 import {
   COLLECTION_UPLOADED,
@@ -174,6 +173,7 @@ import { LineProfiler, MeasureProfiler } from './ui/profiles';
 import { SearchHit, SearchQuery, SearchState } from './ui/search_box';
 import { STEP_MS, TimelineState } from './ui/timeline';
 import { ToastService } from './ui/toasts';
+import { getTools } from './ui/toolbar';
 import { DEFAULT_COLOR, DEFAULT_ICON, getLineKind, pointLook } from './workers/collection_schema';
 
 const MINUTE_MS = 60 * 1000;
@@ -584,8 +584,8 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     this.setMapLayers(nodes);
 
     const collection = response.args.collection;
-    // The server render already answered with the outline's failure, and a reload is the retry.
-    this.collection.start(collection, /* load= */ this.state.collectionStatus !== 'failed');
+    // A collection made on this device is only in the outbox, so the server render fails on it.
+    this.collection.start(collection);
     saveLastCollection(collection);
 
     const parameters = new URL(window.location.href).searchParams;
@@ -638,20 +638,22 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
   }
 
   onCollectionCreated(e: CustomEvent<{collection: Collection}>): void {
-    const collection = e.detail.collection;
-    this.updateState({...this.state, collection});
-    this.history.replaceTo(`/collection/${collection.id}`);
-    saveLastCollection(collection.id);
-    this.saveViewState();
+    this.showNewCollection(e.detail.collection);
     this.toast.show('Created a new collection');
   }
 
   // The server created the open collection, which we made on this device.
   onCollectionUploaded(e: CorgiEvent<typeof COLLECTION_UPLOADED>): void {
-    const collection = e.detail.collection;
+    this.showNewCollection(e.detail.collection);
+  }
+
+  // Points the page at a new collection, and saves the view state that saveViewState skips while
+  // the collection is local.
+  private showNewCollection(collection: Collection): void {
     this.updateState({...this.state, collection});
     this.history.replaceTo(`/collection/${collection.id}`);
     saveLastCollection(collection.id);
+    this.saveViewState();
   }
 
   onCollectionLoading(): void {
@@ -751,10 +753,6 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
       elevationCentimeters: undefined,
     };
     this.addFeature(point);
-  }
-
-  onToolRequested(e: CorgiEvent<typeof TOOL_REQUESTED>): void {
-    this.setTool(e.detail.tool);
   }
 
   onFeatureClicked(e: CorgiEvent<typeof FEATURE_CLICKED>): void {
@@ -1193,7 +1191,9 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
 
   // A folder centers on everything inside it.
   centerClicked(): void {
-    const selected = this.selected !== undefined ? this.store.get(this.selected) : undefined;
+    const selected =
+        (this.selected !== undefined ? this.store.get(this.selected) : undefined)
+            ?? this.state.recordingLine;
     const features =
         !selected
             ? []
@@ -1541,28 +1541,29 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
       return;
     }
 
+    const collectionItems = collectionMenu(this.hasSettings(), this.store.isReadOnly(), {
+      openSettings: () => this.openSettings(),
+      importFiles: () => pickImportFiles(this.getTransfer()),
+      exportFiles: () => exportFiles(this.getTransfer(), this.state.collection?.name),
+    });
     if (menu === 'file') {
-      this.collection.outbox.listCollections().then(response => {
-        const items =
-            fileMenu(response, this.hasSettings(), this.store.isReadOnly(), {
+      // Offline with no listing cached, the menu still opens for New and the collection's items.
+      this.collection.outbox.listCollections()
+          .catch(e => {
+            console.error(e);
+            return {collections: [], shared: []};
+          })
+          .then(listing => {
+            const items = fileMenu(listing, collectionItems, {
               newCollection: () => this.history.goTo('/'),
               openCollection: collection => this.openCollection(collection),
-              openSettings: () => this.openSettings(),
-              importFiles: () => pickImportFiles(this.getTransfer()),
-              exportFiles: () => exportFiles(this.getTransfer(), this.state.collection?.name),
             });
-        this.openMenu(items, trigger);
-      });
+            this.openMenu(items, trigger);
+          });
     } else if (menu === 'edit') {
       this.openMenu(editMenu(this.store), trigger);
     } else if (menu === 'collection') {
-      this.openMenu(
-          collectionMenu(this.hasSettings(), this.store.isReadOnly(), {
-            openSettings: () => this.openSettings(),
-            importFiles: () => pickImportFiles(this.getTransfer()),
-            exportFiles: () => exportFiles(this.getTransfer(), this.state.collection?.name),
-          }),
-          trigger);
+      this.openMenu(collectionItems, trigger);
     } else if (menu === 'view') {
       this.openMenu(this.getViewMenu(), trigger);
     } else if (menu === 'help') {
@@ -1573,7 +1574,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
               () => {
                 this.openAccount();
               },
-              this.state.mobile.compact ? this.getViewMenu() : []),
+              this.state.mobile.compact ? this.getPhoneMenu() : []),
           trigger);
     } else if (menu === 'guest') {
       this.openMenu(
@@ -1581,7 +1582,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
               () => {
                 this.loginClicked();
               },
-              this.getViewMenu()),
+              this.getPhoneMenu()),
           trigger);
     }
   }
@@ -1589,6 +1590,11 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
   // Settings change the collection on the server, which one made offline doesn't have yet.
   private hasSettings(): boolean {
     return this.state.collection !== undefined && !this.collection.isLocal();
+  }
+
+  // The phone layout has no View or Help menus, so the account menu carries their items.
+  private getPhoneMenu(): MenuEntries {
+    return [...this.getViewMenu(), {kind: 'divider'}, ...HELP_MENU];
   }
 
   private getViewMenu(): MenuEntries {
@@ -1604,11 +1610,7 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
   // A drawing tool would draw what the store drops.
   private leaveDrawingToolIfReadOnly(): void {
     const tool = this.state.tool;
-    if (
-        this.store.isReadOnly()
-            && tool !== 'pointer'
-            && tool !== 'measure'
-            && tool !== 'terrain') {
+    if (this.store.isReadOnly() && !getTools(/* readOnly= */ true).some(t => t.tool === tool)) {
       this.setTool('pointer');
     }
   }
@@ -1710,8 +1712,10 @@ export class ViewerController extends Controller<Args, Deps, HTMLElement, State>
     }
 
     // Menus close on keyup, so one still open at keydown is what Escape is for.
-    if (e.key === 'Escape' && this.state.tool === 'pointer' && !this.openedMenu?.isOpen) {
-      if (this.state.joining !== undefined) {
+    if (e.key === 'Escape' && !this.openedMenu?.isOpen) {
+      if (this.state.tool !== 'pointer') {
+        this.setTool('pointer');
+      } else if (this.state.joining !== undefined) {
         this.stopJoining();
       } else {
         this.clickFeature(undefined);

@@ -7,20 +7,13 @@ import { logOut } from '../login/login_service';
 import { FeatureStore } from '../model/feature_store';
 import { ZoneChoice } from '../sky/time_zones';
 
-/** What the File menu's items do. */
-export interface FileActions {
-  newCollection: () => void;
-  openCollection: (collection: Collection) => void;
-  openSettings: () => void;
-  importFiles: () => void;
-  exportFiles: () => void;
-}
-
 export function fileMenu(
-    listing: ListCollectionsResponse,
-    hasCollection: boolean,
-    readOnly: boolean,
-    actions: FileActions): MenuEntries {
+    listing: Pick<ListCollectionsResponse, 'collections'|'shared'>,
+    collectionItems: MenuEntries,
+    actions: {
+      newCollection: () => void;
+      openCollection: (collection: Collection) => void;
+    }): MenuEntries {
   const items: MenuEntries = [{
     kind: 'menu_item',
     label: 'New',
@@ -46,14 +39,18 @@ export function fileMenu(
       items.push({kind: 'menu_item', label, disabled: true, action: () => {}});
     }
   }
-  return [...items, ...collectionMenu(hasCollection, readOnly, actions)];
+  return [...items, ...collectionItems];
 }
 
 /** The File menu's items about the open collection, which the phone layout's chip offers. */
 export function collectionMenu(
     hasCollection: boolean,
     readOnly: boolean,
-    actions: Pick<FileActions, 'openSettings'|'importFiles'|'exportFiles'>): MenuEntries {
+    actions: {
+      openSettings: () => void;
+      importFiles: () => void;
+      exportFiles: () => void;
+    }): MenuEntries {
   return [{
     kind: 'menu_item',
     label: 'Settings…',
@@ -165,15 +162,15 @@ export const HELP_MENU: MenuEntries = [{
   },
 }];
 
-// The phone layout has no View menu, so it passes viewMenu's items to show here instead.
-export function userMenu(openAccount: () => void, view: MenuEntries = []): MenuEntries {
+// The phone layout has no View or Help menus, so it passes their items to show here instead.
+export function userMenu(openAccount: () => void, phoneItems: MenuEntries = []): MenuEntries {
   return [{
     kind: 'menu_item',
     label: 'Account…',
     action: openAccount,
   }, {
     kind: 'divider',
-  }, ...withDivider(view), {
+  }, ...withDivider(phoneItems), {
     kind: 'menu_item',
     label: 'Log out',
     action: logOut,
@@ -181,14 +178,14 @@ export function userMenu(openAccount: () => void, view: MenuEntries = []): MenuE
 }
 
 /** The phone layout's account menu for somebody logged out. */
-export function guestMenu(logIn: () => void, view: MenuEntries): MenuEntries {
+export function guestMenu(logIn: () => void, phoneItems: MenuEntries): MenuEntries {
   return [{
     kind: 'menu_item',
     label: 'Log in',
     action: logIn,
   }, {
     kind: 'divider',
-  }, ...view];
+  }, ...phoneItems];
 }
 
 function withDivider(entries: MenuEntries): MenuEntries {

@@ -466,13 +466,13 @@ export class CollectionLayer extends Layer {
     this.zoom = zoom;
     this.fetcher.broadcast({kind: 'uvr', viewport: toViewport(bounds, zoom)});
 
-    // Style bands break on integers, so the floor is the only thing a restyle has to watch, and
-    // only when it crosses a break.
-    const newStyleZoom = Math.floor(zoom);
-    if (this.styleZoom < 0
-        || styleBand(newStyleZoom, this.styleBreaks)
-            !== styleBand(this.styleZoom, this.styleBreaks)) {
-      this.styleZoom = newStyleZoom;
+    // Style bands break on integers, so only a floor that crosses a break needs a restyle. But
+    // styleZoom holds the real floor because restyleWith swaps in new breaks and styles at it.
+    const styleZoom = Math.floor(zoom);
+    const restyle = this.styleZoom < 0
+        || styleBand(styleZoom, this.styleBreaks) !== styleBand(this.styleZoom, this.styleBreaks);
+    this.styleZoom = styleZoom;
+    if (restyle) {
       this.restyle();
     }
   }

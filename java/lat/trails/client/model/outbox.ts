@@ -99,15 +99,16 @@ export class Outbox extends Service<Deps> {
   private readonly queues: Map<string, SaveQueue>;
   // The writes the server took since the collection was last read from it, by origin and then by
   // key, which an offline read lays over the stale response
-  private readonly saved: Map<string, Map<string, {seq: number; entry: SaveEntry}>>;
+  private readonly saved: Map<string, Map<string, StoredWrite>>;
   private readonly failures: Map<string, SaveFailure>;
   // By the id they were made with
   private readonly locals: Map<string, LocalCollection>;
   // Local ids by the server id their collection got
   private readonly origins: Map<string, string>;
   private readonly creating: Map<string, Promise<string>>;
-  // The origins written since the page opened, whose saves may ask somebody to log in. Saves left
-  // from an earlier page wait until somebody is, or else opening the page would ask out of nowhere.
+  // The origins made or written since the page opened, whose saves may ask somebody to log in.
+  // Saves left from an earlier page wait until somebody is, or else opening the page would ask out
+  // of nowhere.
   private readonly written: Set<string>;
   // Set when somebody declines to log in, so that saves wait for them to log in from the menubar
   // or else every edit asks again
@@ -212,6 +213,7 @@ export class Outbox extends Service<Deps> {
       serverId: undefined,
     };
     this.locals.set(local.id, local);
+    this.written.add(local.id);
     putLocalCollection(local);
     return toCollection(local);
   }
@@ -247,10 +249,6 @@ export class Outbox extends Service<Deps> {
 
   hasPending(id: string, key: string): boolean {
     return this.queues.get(this.getOrigin(id))?.has(key) ?? false;
-  }
-
-  hasUnsaved(id: string): boolean {
-    return this.queues.get(this.getOrigin(id))?.hasUnsaved() ?? false;
   }
 
   getFailure(id: string): SaveFailure|undefined {
@@ -289,25 +287,28 @@ export class Outbox extends Service<Deps> {
 
   /**
    * Resolves with the id the server knows the collection by, creating it there if it was made
-   * here.
+   * here, once somebody is logged in.
    */
   resolveServerId(id: string): Promise<string> {
-    const local = this.locals.get(this.getOrigin(id));
-    if (!local) {
-      return Promise.resolve(id);
-    }
-    if (local.serverId !== undefined) {
-      return Promise.resolve(local.serverId);
-    }
+    const origin = this.getOrigin(id);
+    return this.requireLogin(origin).then(() => {
+      const local = this.locals.get(origin);
+      if (!local) {
+        return id;
+      }
+      if (local.serverId !== undefined) {
+        return local.serverId;
+      }
 
-    let creating = this.creating.get(local.id);
-    if (!creating) {
-      creating = this.createOnServer(local).finally(() => {
-        this.creating.delete(local.id);
-      });
-      this.creating.set(local.id, creating);
-    }
-    return creating;
+      let creating = this.creating.get(local.id);
+      if (!creating) {
+        creating = this.createOnServer(local).finally(() => {
+          this.creating.delete(local.id);
+        });
+        this.creating.set(local.id, creating);
+      }
+      return creating;
+    });
   }
 
   /**
@@ -353,12 +354,10 @@ export class Outbox extends Service<Deps> {
           return readThrough('collections', ListCollectionsResponseSchema, listing);
         })
         .then(listing => {
-          const listed = new Set(listing.collections.map(collection => collection.id));
           const unlisted =
               [...this.locals.values()]
                   .filter(local => local.serverId === undefined)
                   .map(toCollection)
-                  .filter(collection => !listed.has(collection.id))
                   .reverse();
           return create(ListCollectionsResponseSchema, {
             collections: [...unlisted, ...listing.collections],
@@ -408,7 +407,7 @@ export class Outbox extends Service<Deps> {
               putWrite({origin, key, seq: this.seq, entry, saved: false});
               this.seq += 1;
             } else {
-              deleteWrite(origin, key);
+              this.releaseRow(origin, key);
             }
           },
         });
@@ -416,7 +415,7 @@ export class Outbox extends Service<Deps> {
     return queue;
   }
 
-  private getSaved(origin: string): Map<string, {seq: number; entry: SaveEntry}> {
+  private getSaved(origin: string): Map<string, StoredWrite> {
     let saved = this.saved.get(origin);
     if (!saved) {
       saved = new Map();
@@ -425,8 +424,7 @@ export class Outbox extends Service<Deps> {
     return saved;
   }
 
-  // Forgets the saved writes from before a read that answered, since it includes them. An unsaved
-  // write to the same key shares its row, which stays.
+  // Forgets the saved writes from before a read that answered, since it includes them.
   private forgetSaved(origin: string, before: number): void {
     const saved = this.saved.get(origin);
     if (!saved) {
@@ -435,10 +433,22 @@ export class Outbox extends Service<Deps> {
     for (const [key, write] of saved) {
       if (write.seq < before) {
         saved.delete(key);
-        if (!this.queues.get(origin)?.has(key)) {
-          deleteWrite(origin, key);
-        }
+        this.releaseRow(origin, key);
       }
+    }
+  }
+
+  // An unsaved write and a saved one to the same key share a row, which keeps whichever is left or
+  // else goes.
+  private releaseRow(origin: string, key: string): void {
+    if (this.queues.get(origin)?.has(key)) {
+      return;
+    }
+    const saved = this.saved.get(origin)?.get(key);
+    if (saved) {
+      putWrite(saved);
+    } else {
+      deleteWrite(origin, key);
     }
   }
 
@@ -470,6 +480,10 @@ export class Outbox extends Service<Deps> {
     if (failure === 'rejected') {
       console.error(e);
     }
+    // The cookie expired while the page still holds the user it had, so the next save asks.
+    if (e instanceof DataRequestError && e.code === 401) {
+      this.login.forgetUser();
+    }
     this.failures.set(origin, failure);
     for (const listener of this.listeners) {
       listener.failed?.(origin, failure);
@@ -477,39 +491,36 @@ export class Outbox extends Service<Deps> {
     return failure === 'retrying';
   }
 
+  private requireLogin(origin: string): Promise<void> {
+    if (this.written.has(origin) && !this.declined) {
+      return this.login.requireLogin('save').catch(e => {
+        if (e instanceof LoginDeclinedError) {
+          this.declined = true;
+        }
+        throw e;
+      });
+    }
+    return Promise.resolve(this.login.self()).then(self => {
+      if (!self.user) {
+        throw new LoginDeclinedError();
+      }
+    });
+  }
+
   private createOnServer(local: LocalCollection): Promise<string> {
-    const asking = this.written.has(local.id) && !this.declined;
-    const loggedIn =
-        asking
-            ? this.login.requireLogin('save').catch(e => {
-              if (e instanceof LoginDeclinedError) {
-                this.declined = true;
-              }
-              throw e;
-            })
-            : Promise.resolve(this.login.self()).then(self => {
-              if (!self.user) {
-                throw new LoginDeclinedError();
-              }
-            });
-    return loggedIn
-        .then(() => {
-          const created: Future<CreateCollectionResponse> =
-              requestData(
-                  'lat.trails.DataService/CreateCollection',
-                  {name: local.name, schema: local.schema});
-          return created;
-        })
-        .then(response => {
-          const collection = checkExists(response.collection);
-          local.serverId = collection.id;
-          this.origins.set(collection.id, local.id);
-          putLocalCollection(local);
-          for (const listener of this.listeners) {
-            listener.created?.(local.id, collection);
-          }
-          return collection.id;
-        });
+    const created: Future<CreateCollectionResponse> =
+        requestData(
+            'lat.trails.DataService/CreateCollection', {name: local.name, schema: local.schema});
+    return Promise.resolve(created).then(response => {
+      const collection = checkExists(response.collection);
+      local.serverId = collection.id;
+      this.origins.set(collection.id, local.id);
+      putLocalCollection(local);
+      for (const listener of this.listeners) {
+        listener.created?.(local.id, collection);
+      }
+      return collection.id;
+    });
   }
 }
 

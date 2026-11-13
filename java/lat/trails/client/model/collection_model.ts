@@ -100,10 +100,6 @@ export class CollectionModel extends Model<Deps> {
     }));
   }
 
-  hasUnsaved(): boolean {
-    return this.id !== undefined && this.outbox.hasUnsaved(this.id);
-  }
-
   getFailure(): SaveFailure|undefined {
     return this.id !== undefined ? this.outbox.getFailure(this.id) : undefined;
   }
@@ -124,11 +120,11 @@ export class CollectionModel extends Model<Deps> {
    * Opens the collection the page rendered with. The store starts empty and read only, and a reset
    * would empty the rows the server rendered before the load replaces them.
    */
-  start(id: string|undefined, load: boolean): void {
+  start(id: string|undefined): void {
     this.id = id;
     if (id === undefined) {
       this.store.reset([], /* readOnly= */ false);
-    } else if (load) {
+    } else {
       this.load(id);
     }
   }

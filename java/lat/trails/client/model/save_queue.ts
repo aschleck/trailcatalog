@@ -97,10 +97,11 @@ export class SaveQueue implements SaveWriter {
   /** Forgets the unsaved features. */
   clear(): void {
     this.cancelRetry();
-    for (const key of this.unsaved.keys()) {
+    const keys = [...this.unsaved.keys()];
+    this.unsaved.clear();
+    for (const key of keys) {
       this.hooks.persist?.(key, undefined);
     }
-    this.unsaved.clear();
   }
 
   dispose(): void {

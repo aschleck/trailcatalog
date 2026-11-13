@@ -433,7 +433,7 @@ export class FeatureLayer extends Layer {
 
     this.selected = id;
     this.syncEditing();
-    this.replan(this.geometry, this.trackPlan, this.markers);
+    this.replan(this.geometry, this.trackPlan, this.overlay, this.markers);
   }
 
   setHovered(id: string|undefined): void {

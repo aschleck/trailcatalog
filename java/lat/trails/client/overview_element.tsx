@@ -38,7 +38,6 @@ import {
   POINT_PLACED,
   POLYGON_DRAWN,
   SKY_PINS_MOVED,
-  TOOL_REQUESTED,
 } from './model/events';
 import { EditableFeature, featuresFromProto } from './model/features';
 import { parseCollectionSchema, getTitle } from './model/schema';
@@ -246,6 +245,7 @@ export function OverviewElement(
           status={state.collectionStatus}
           tree={tree}
       />;
+  const featureControls = readOnly ? undefined : <NewFolderButton />;
   const layers = <LayerTree state={state.layers} />;
   const user = state.self.finished && state.self.ok ? state.self.value().user : undefined;
   const {compact, tab} = state.mobile;
@@ -277,7 +277,6 @@ export function OverviewElement(
               [POLYGON_DRAWN, 'onPolygonDrawn'],
               [SAVE_FAILED, 'onSaveFailed'],
               [SKY_PINS_MOVED, 'onSkyPinsMoved'],
-              [TOOL_REQUESTED, 'onToolRequested'],
               [UNCLAIMED_CLICKED, 'onUnclaimedClicked'],
             ],
             dragleave: 'filesDragLeft',
@@ -391,6 +390,7 @@ export function OverviewElement(
                   {state.mobile.layersOpen
                       ? <LayersSheet
                             collection={state.collection ? features : undefined}
+                            controls={featureControls}
                             layers={layers}
                             segment={state.mobile.layersSegment}
                         />
@@ -434,10 +434,7 @@ export function OverviewElement(
         {compact
             ? ''
             : <SidebarElement>
-                <SidebarSection
-                    controls={readOnly ? undefined : <NewFolderButton />}
-                    label="Features"
-                >
+                <SidebarSection controls={featureControls} label="Features">
                   {features}
                 </SidebarSection>
                 <SidebarSection label="Layers" open={false} persist="layers">

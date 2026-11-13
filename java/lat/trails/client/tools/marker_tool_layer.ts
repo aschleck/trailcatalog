@@ -8,7 +8,7 @@ import { Drawable } from 'js/map/rendering/program';
 import { Renderer } from 'js/map/rendering/renderer';
 import { Z_EDITING } from 'js/map/z';
 
-import { MARKER_DRAWN, TOOL_REQUESTED } from '../model/events';
+import { MARKER_DRAWN } from '../model/events';
 import { DEFAULT_COLOR, DEFAULT_MARKER_WIDTH_PX, parseColor } from '../workers/collection_schema';
 import { toE7Array } from './drawing_layer';
 import { withoutRepeats } from './line_edits';
@@ -107,15 +107,11 @@ export class MarkerToolLayer extends Layer {
   }
 
   override keyPressed(key: string, source: EventSource): boolean {
-    if (!this.active || key !== 'Escape') {
+    if (!this.active || key !== 'Escape' || !this.stroke) {
       return false;
     }
 
-    if (this.stroke) {
-      this.clear();
-    } else {
-      source.trigger(TOOL_REQUESTED, {tool: 'pointer'});
-    }
+    this.clear();
     return true;
   }
 

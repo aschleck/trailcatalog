@@ -11,7 +11,7 @@ import { LocationIndex } from 'js/map/workers/routing/location_index';
 import { Z_EDITING } from 'js/map/z';
 
 import { LatestQuery } from '../data/latest_query';
-import { LINE_DRAWN, POLYGON_DRAWN, TOOL_REQUESTED } from '../model/events';
+import { LINE_DRAWN, POLYGON_DRAWN } from '../model/events';
 import {
   createHandleTexture,
   HANDLE_COLOR,
@@ -91,11 +91,9 @@ interface Drawing {
   // A finished measurement, which the next click replaces rather than extends
   finished: boolean;
   // A finish waiting on routes, which goes through once no segment is routing, or else the line
-  // would keep them straight.
-  finishing: EventSource|undefined;
-  // Set by save, which hands the drawing off as a line even when this layer keeps what it finishes,
-  // and called just before it does.
-  onSaved: (() => void)|undefined;
+  // would keep them straight. A save passes onSaved, which hands the drawing off as a line even
+  // when this layer keeps what it finishes, and is called just before it does.
+  finishing: {source: EventSource; onSaved: (() => void)|undefined}|undefined;
 }
 
 /** Turns clicks into a polyline that snaps and routes along the lines in the index. */
@@ -274,8 +272,7 @@ export class DrawingLayer extends Layer {
   save(source: EventSource, onSaved: () => void): void {
     const drawing = this.drawing;
     if (drawing && drawing.vertices.length >= 2) {
-      drawing.onSaved = onSaved;
-      this.finish(source);
+      this.finish(source, onSaved);
     }
   }
 
@@ -319,7 +316,6 @@ export class DrawingLayer extends Layer {
               cursor: undefined,
               finished: false,
               finishing: undefined,
-              onSaved: undefined,
             };
     const cursor = drawing.cursor;
     const previous = drawing.vertices[drawing.vertices.length - 1];
@@ -373,25 +369,13 @@ export class DrawingLayer extends Layer {
   }
 
   override keyPressed(key: string, source: EventSource): boolean {
-    if (!this.active) {
+    if (!this.active || !this.drawing) {
       return false;
     }
 
-    const drawing = this.drawing;
     if (key === 'Escape') {
-      if (drawing) {
-        this.clear();
-      } else {
-        source.trigger(TOOL_REQUESTED, {tool: 'pointer'});
-      }
-      return true;
-    }
-
-    if (!drawing) {
-      return false;
-    }
-
-    if (key === 'Enter') {
+      this.clear();
+    } else if (key === 'Enter') {
       this.finish(source);
     } else if (key === 'Backspace' || key === 'Delete') {
       this.popVertex();
@@ -527,7 +511,7 @@ export class DrawingLayer extends Layer {
     this.changed();
     const finishing = this.drawing?.finishing;
     if (finishing && this.routeStatus().routing === 0) {
-      this.finish(finishing);
+      this.finish(finishing.source, finishing.onSaved);
     }
   }
 
@@ -577,13 +561,14 @@ export class DrawingLayer extends Layer {
     return refined;
   }
 
-  private finish(source: EventSource): void {
+  // A finish already waiting keeps its onSaved, so that Enter while a save routes still saves.
+  private finish(source: EventSource, onSaved = this.drawing?.finishing?.onSaved): void {
     const drawing = this.drawing;
-    if (!drawing || (drawing.finished && !drawing.onSaved)) {
+    if (!drawing || (drawing.finished && !onSaved)) {
       return;
     }
 
-    if (!drawing.onSaved && (this.mode === 'measure' || this.keepsFinished())) {
+    if (!onSaved && (this.mode === 'measure' || this.keepsFinished())) {
       drawing.cursor = undefined;
       drawing.finished = true;
       this.changed();
@@ -594,14 +579,15 @@ export class DrawingLayer extends Layer {
     const routing = this.routeStatus().routing > 0;
     const refs = this.router ? [] : traceRefs(drawnTrace(drawing.vertices));
     if (routing || !refs.every(ref => this.refiner.settled(ref))) {
+      const finishing = {source, onSaved};
       drawing.cursor = undefined;
-      drawing.finishing = source;
+      drawing.finishing = finishing;
       this.changed();
       // The last route to land finishes again, so only the lines need waiting on here.
       if (!routing) {
         this.refiner.load(refs).then(() => {
-          if (this.drawing === drawing && drawing.finishing === source) {
-            this.finish(source);
+          if (this.drawing === drawing && drawing.finishing === finishing) {
+            this.finish(source, onSaved);
           }
         });
       }
@@ -613,7 +599,6 @@ export class DrawingLayer extends Layer {
     // Too few distinct vertices keeps the drawing open, so the person can add more.
     if (this.mode === 'polygon' ? !ring : latLngE7.length < 4) {
       drawing.finishing = undefined;
-      drawing.onSaved = undefined;
       this.changed();
       return;
     }
@@ -622,7 +607,7 @@ export class DrawingLayer extends Layer {
     if (ring) {
       source.trigger(POLYGON_DRAWN, {latLngE7: ring});
     } else {
-      drawing.onSaved?.();
+      onSaved?.();
       source.trigger(LINE_DRAWN, {latLngE7});
     }
   }

@@ -337,7 +337,7 @@ export class LayerCatalog extends Disposable {
   private readonly pointObstacles: LabelObstacles;
 
   constructor(
-      locations: LocationIndex,
+      private readonly locations: LocationIndex,
       // What the open collection drew, which the basemaps' labels make way for
       private readonly labelObstacles: LabelObstacles,
       private readonly camera: Camera,
@@ -449,7 +449,7 @@ export class LayerCatalog extends Disposable {
               // kind restyles what is held instead of refetching
               categories: getDrawnCategories(OSM_WAYS, stream.minZoom, stream.maxZoom),
             })),
-            locations,
+            this.locations,
             this.camera,
             this.renderer,
         );
@@ -580,32 +580,28 @@ export class LayerCatalog extends Disposable {
             AIRPORTS_COLLECTION_ID,
             OPENAIP_COPYRIGHT,
             // About 47,000, almost half of them in the US
-            getPointStreams(/* zoom= */ 7, /* indexBottom= */ 6),
-            locations),
+            getPointStreams(/* zoom= */ 7, /* indexBottom= */ 6)),
         this.newCollectionEntry(
             'aviation/airspace',
             'Airspace',
             AIRSPACE_COLLECTION_ID,
             OPENAIP_COPYRIGHT,
             // About 34,000 worldwide, packed densest over Europe
-            getPolygonStreams(),
-            locations),
+            getPolygonStreams()),
         this.newCollectionEntry(
             'aviation/navaids',
             'Navaids',
             NAVAIDS_COLLECTION_ID,
             OPENAIP_COPYRIGHT,
             // About 4,900, which is as many as the European air quality stations
-            getPointStreams(/* zoom= */ 4, /* indexBottom= */ 4),
-            locations),
+            getPointStreams(/* zoom= */ 4, /* indexBottom= */ 4)),
         this.newCollectionEntry(
             'aviation/reporting_points',
             'Reporting points',
             REPORTING_POINTS_COLLECTION_ID,
             OPENAIP_COPYRIGHT,
             // About 6,000, almost all in Europe and clustered around airports
-            getPointStreams(/* zoom= */ 6, /* indexBottom= */ 6),
-            locations),
+            getPointStreams(/* zoom= */ 6, /* indexBottom= */ 6)),
         {
           ...this.newCollectionEntry(
             'aviation/weather_stations',
@@ -618,8 +614,7 @@ export class LayerCatalog extends Disposable {
               publicDomain: true,
             },
             // About 7,700 that report METARs, tiled like the river gauges
-            getPointStreams(/* zoom= */ 6, /* indexBottom= */ 6),
-            locations),
+            getPointStreams(/* zoom= */ 6, /* indexBottom= */ 6)),
           weatherStation: {id: 'station', reports: 'reports'},
         },
         {
@@ -719,8 +714,7 @@ export class LayerCatalog extends Disposable {
                 license: CC_BY_4,
               },
               // About 3,500
-              getPointStreams(/* zoom= */ 4, /* indexBottom= */ 4),
-              locations),
+              getPointStreams(/* zoom= */ 4, /* indexBottom= */ 4)),
           this.newCollectionEntry(
               'europe/burnt_areas',
               'Burnt areas',
@@ -736,8 +730,7 @@ export class LayerCatalog extends Disposable {
               },
               // Few enough to load all of Europe at once: 1,318 areas were 7.4 MB of GeoJSON on
               // 2026-10-13.
-              WHOLE_COLLECTION_STREAMS,
-              locations),
+              WHOLE_COLLECTION_STREAMS),
           this.newCollectionEntry(
               'europe/protected_areas',
               'Protected areas',
@@ -748,8 +741,7 @@ export class LayerCatalog extends Disposable {
                 url: 'https://doi.org/10.2909/028003e7-7585-4d69-92fc-7f81e0cc2340',
                 license: CC_BY_4,
               },
-              getPolygonStreams(),
-              locations),
+              getPolygonStreams()),
         ],
       }, {
         kind: 'group',
@@ -782,8 +774,7 @@ export class LayerCatalog extends Disposable {
                 short: 'MOE',
                 url: 'https://www.biodic.go.jp/nps_nwp_nca_cz.html',
               },
-              getPolygonStreams(),
-              locations),
+              getPolygonStreams()),
         ],
       }, {
         kind: 'group',
@@ -791,8 +782,15 @@ export class LayerCatalog extends Disposable {
         name: 'Switzerland',
         enabled: true,
         children: [
-          this.newSwisstopoEntry(
-              'ch/topo', 'Swiss Topo', 'ch.swisstopo.pixelkarte-farbe', /* extension= */ 'jpeg'),
+          // https://www.geo.admin.ch/en/wmts-available-services-and-data
+          this.newRasterEntry(
+              'ch/topo',
+              'Swiss Topo',
+              SWISSTOPO_COPYRIGHT,
+              'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857'
+                  + '/${id.zoom}/${id.x}/${id.y}.jpeg',
+              /* z= */ Z_BASE_SATELLITE,
+              /* maxZoom= */ 19),
         ],
       }, {
         kind: 'group',
@@ -822,8 +820,7 @@ export class LayerCatalog extends Disposable {
                 },
                 // Few enough to load the whole country at once: 79 contours were 180 kB of GeoJSON
                 // on 2026-10-03.
-                WHOLE_COLLECTION_STREAMS,
-                locations),
+                WHOLE_COLLECTION_STREAMS),
             this.newCollectionEntry(
                 'us/conditions/fire_perimeters',
                 'Fire perimeters',
@@ -838,8 +835,7 @@ export class LayerCatalog extends Disposable {
                 },
                 // Few enough to load the whole country at once: 113 perimeters were 413 kB on
                 // 2026-10-03.
-                WHOLE_COLLECTION_STREAMS,
-                locations),
+                WHOLE_COLLECTION_STREAMS),
             this.newArcGisExportEntry(
                 'us/conditions/radar',
                 'NOAA radar',
@@ -864,8 +860,7 @@ export class LayerCatalog extends Disposable {
                   publicDomain: true,
                 },
                 // About 11,500
-                getPointStreams(/* zoom= */ 6, /* indexBottom= */ 6),
-                locations),
+                getPointStreams(/* zoom= */ 6, /* indexBottom= */ 6)),
             this.newSnowEntry(SNOW_DEPTH_ID, 'Snow depth', 'depth'),
             this.newSnowEntry(SNOW_WATER_ID, 'Snow water equivalent', 'water'),
           ],
@@ -882,35 +877,23 @@ export class LayerCatalog extends Disposable {
               url: 'https://doi.org/10.5066/P96WBCHS',
               publicDomain: true,
             },
-            getPolygonStreams(),
-            locations),
-        {
-          kind: 'layer',
-          id: 'us/topo',
-          name: 'US Topo',
-          enabled: false,
-          layer: new RasterTileLayer(
-              [{
-                long:
-                    'Map services and data available from U.S. Geological Survey, National '
-                        + 'Geospatial Program',
-                short: 'USGS',
-                url: 'https://www.usgs.gov/programs/national-geospatial-program/national-map',
-                publicDomain: true,
-              }],
-              'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile'
-                  + '/${id.zoom}/${id.y}/${id.x}',
-              /* tint= */ 0xFFFFFFFF as RgbaU32,
-              /* z= */ Z_BASE_SATELLITE,
-              /* extraZoom= */ 0,
-              /* minZoom= */ 0,
-              // USGS caches tiles through zoom 15 and 404s past it.
-              /* maxZoom= */ 15,
-              this.renderer,
-          ),
-          controls: [],
-          values: {},
-        },
+            getPolygonStreams()),
+        this.newRasterEntry(
+            'us/topo',
+            'US Topo',
+            {
+              long:
+                  'Map services and data available from U.S. Geological Survey, National '
+                      + 'Geospatial Program',
+              short: 'USGS',
+              url: 'https://www.usgs.gov/programs/national-geospatial-program/national-map',
+              publicDomain: true,
+            },
+            'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile'
+                + '/${id.zoom}/${id.y}/${id.x}',
+            /* z= */ Z_BASE_SATELLITE,
+            // USGS caches tiles through zoom 15 and 404s past it.
+            /* maxZoom= */ 15),
         this.newCollectionEntry(
             'us/usfs_mvum',
             'USFS MVUM',
@@ -921,8 +904,7 @@ export class LayerCatalog extends Disposable {
               url: 'https://data.fs.usda.gov/geodata/edw/datasets.php',
               publicDomain: true,
             },
-            [{minZoom: 10, maxZoom: undefined, indexBottom: 8, fromLevel: 0, toLevel: undefined}],
-            locations),
+            [{minZoom: 10, maxZoom: undefined, indexBottom: 8, fromLevel: 0, toLevel: undefined}]),
         ],
       }],
     }, {
@@ -1209,66 +1191,26 @@ export class LayerCatalog extends Disposable {
   }
 
   private newGoesEntry(satellite: 'East'|'West', product: string, label: string): LayerEntry {
-    return {
-      kind: 'layer',
-      id: `satellite/goes/${satellite}_${product}`,
-      name: `${satellite} ${label}`,
-      enabled: false,
-      layer: new RasterTileLayer(
-          [
-            {
-              long:
-                  `GOES-${satellite} ABI imagery from NOAA, tiled by NASA Global Imagery Browse `
-                      + 'Services',
-              short: 'NOAA/NASA GIBS',
-              url: 'https://nasa-gibs.github.io/gibs-api-docs/',
-              publicDomain: true,
-            },
-          ],
-          // The path is style/time/matrix set, and "default" for time means the most recent scan
-          // GIBS has finished tiling, which runs about 20 minutes behind the satellite.
-          `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-${satellite}_ABI_${product}`
-              + '/default/default/GoogleMapsCompatible_Level7'
-              + '/${id.zoom}/${id.y}/${id.x}.png',
-          /* tint= */ 0xFFFFFFFF as RgbaU32,
-          /* z= */ Z_OVERLAY_TERRAIN,
-          /* extraZoom= */ 0,
-          /* minZoom= */ 0,
-          // GoogleMapsCompatible_Level7 stops at zoom 7, which is about the 2 km resolution ABI
-          // gives away from the sub-satellite point anyway.
-          /* maxZoom= */ 7,
-          this.renderer,
-      ),
-      controls: [],
-      values: {},
-    };
-  }
-
-  // https://www.geo.admin.ch/en/wmts-available-services-and-data
-  private newSwisstopoEntry(
-      id: string,
-      name: string,
-      layer: string,
-      extension: string): LayerEntry {
-    return {
-      kind: 'layer',
-      id,
-      name,
-      enabled: false,
-      layer: new RasterTileLayer(
-          [SWISSTOPO_COPYRIGHT],
-          `https://wmts.geo.admin.ch/1.0.0/${layer}/default/current/3857`
-              + `/\${id.zoom}/\${id.x}/\${id.y}.${extension}`,
-          /* tint= */ 0xFFFFFFFF as RgbaU32,
-          Z_BASE_SATELLITE,
-          /* extraZoom= */ 0,
-          /* minZoom= */ 0,
-          /* maxZoom= */ 19,
-          this.renderer,
-      ),
-      controls: [],
-      values: {},
-    };
+    return this.newRasterEntry(
+        `satellite/goes/${satellite}_${product}`,
+        `${satellite} ${label}`,
+        {
+          long:
+              `GOES-${satellite} ABI imagery from NOAA, tiled by NASA Global Imagery Browse `
+                  + 'Services',
+          short: 'NOAA/NASA GIBS',
+          url: 'https://nasa-gibs.github.io/gibs-api-docs/',
+          publicDomain: true,
+        },
+        // The path is style/time/matrix set, and "default" for time means the most recent scan
+        // GIBS has finished tiling, which runs about 20 minutes behind the satellite.
+        `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-${satellite}_ABI_${product}`
+            + '/default/default/GoogleMapsCompatible_Level7'
+            + '/${id.zoom}/${id.y}/${id.x}.png',
+        /* z= */ Z_OVERLAY_TERRAIN,
+        // GoogleMapsCompatible_Level7 stops at zoom 7, which is about the 2 km resolution ABI
+        // gives away from the sub-satellite point anyway.
+        /* maxZoom= */ 7);
   }
 
   // The public Géoplateforme WMTS is the only IGN service without a per-IP quota, and it only
@@ -1289,33 +1231,49 @@ export class LayerCatalog extends Disposable {
       FORMAT: format,
       TILEMATRIXSET: 'PM',
     });
+    return this.newRasterEntry(
+        id,
+        name,
+        // The Licence Ouverte asks for the date of the last update, and the Géoplateforme serves
+        // the current edition.
+        {
+          long:
+              `${product} from the Institut national de l'information géographique et `
+                  + `forestière, current edition as of ${new Date().getUTCFullYear()}`,
+          short: 'IGN',
+          url: 'https://cartes.gouv.fr/',
+          license: {
+            name: 'Licence Ouverte 2.0',
+            url: 'https://www.etalab.gouv.fr/licence-ouverte-open-licence/',
+          },
+        },
+        `https://data.geopf.fr/wmts?${params}`
+            + '&TILEMATRIX=${id.zoom}&TILEROW=${id.y}&TILECOL=${id.x}',
+        /* z= */ Z_BASE_SATELLITE,
+        // PM_0_19 in the capabilities
+        /* maxZoom= */ 19);
+  }
+
+  private newRasterEntry(
+      id: string,
+      name: string,
+      copyright: Copyright,
+      url: string,
+      z: number,
+      maxZoom: number): LayerEntry {
     return {
       kind: 'layer',
       id,
       name,
       enabled: false,
       layer: new RasterTileLayer(
-          // The Licence Ouverte asks for the date of the last update, and the Géoplateforme
-          // serves the current edition.
-          [{
-            long:
-                `${product} from the Institut national de l'information géographique et `
-                    + `forestière, current edition as of ${new Date().getUTCFullYear()}`,
-            short: 'IGN',
-            url: 'https://cartes.gouv.fr/',
-            license: {
-              name: 'Licence Ouverte 2.0',
-              url: 'https://www.etalab.gouv.fr/licence-ouverte-open-licence/',
-            },
-          }],
-          `https://data.geopf.fr/wmts?${params}`
-              + '&TILEMATRIX=${id.zoom}&TILEROW=${id.y}&TILECOL=${id.x}',
+          [copyright],
+          url,
           /* tint= */ 0xFFFFFFFF as RgbaU32,
-          /* z= */ Z_BASE_SATELLITE,
+          z,
           /* extraZoom= */ 0,
           /* minZoom= */ 0,
-          // PM_0_19 in the capabilities
-          /* maxZoom= */ 19,
+          maxZoom,
           this.renderer,
       ),
       controls: [],
@@ -1328,8 +1286,7 @@ export class LayerCatalog extends Disposable {
       name: string,
       collection: string,
       copyright: Copyright,
-      streams: Stream[],
-      locations: LocationIndex): LayerEntry {
+      streams: Stream[]): LayerEntry {
     return {
       kind: 'layer',
       id,
@@ -1347,7 +1304,7 @@ export class LayerCatalog extends Disposable {
             {minZoom: 10, snap: undefined},
           ],
           streams,
-          locations,
+          this.locations,
           this.camera,
           this.renderer,
       ),
@@ -1695,24 +1652,13 @@ export class LayerCatalog extends Disposable {
       transparent: 'true',
       f: 'image',
     });
-    return {
-      kind: 'layer',
-      id,
-      name,
-      enabled: false,
-      layer: new RasterTileLayer(
-          [copyright],
-          `https://mapservices.weather.noaa.gov/${service}/export?bbox=\${bbox}&${params}`,
-          /* tint= */ 0xFFFFFFFF as RgbaU32,
-          /* z= */ Z_OVERLAY_TERRAIN,
-          /* extraZoom= */ 0,
-          /* minZoom= */ 0,
-          maxZoom,
-          this.renderer,
-      ),
-      controls: [],
-      values: {},
-    };
+    return this.newRasterEntry(
+        id,
+        name,
+        copyright,
+        `https://mapservices.weather.noaa.gov/${service}/export?bbox=\${bbox}&${params}`,
+        /* z= */ Z_OVERLAY_TERRAIN,
+        maxZoom);
   }
 }
 

@@ -30,7 +30,8 @@ class RecorderBridge(
         if (granted) {
           RecordingService.start(activity, collectionId)
         } else {
-          send(JSONObject().put("type", RECORDER_DENIED))
+          // The answer arrives before onResume makes us live, so send would drop it.
+          bridge.send(JSONObject().put("type", RECORDER_DENIED))
         }
       }
     }

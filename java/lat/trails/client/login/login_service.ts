@@ -98,6 +98,11 @@ export class LoginService extends Service<Deps> {
     return this.current;
   }
 
+  /** Fetches the user again on the next call to self, after the server refused the login cookie. */
+  forgetUser(): void {
+    this.current = undefined;
+  }
+
   /** Resolves once somebody is signed in, and rejects with LoginDeclinedError if they won't. */
   requireLogin(reason?: LoginReason): Promise<void> {
     // Somebody already signed in whose GetCurrentUser has not landed yet gets the dialog if we go
