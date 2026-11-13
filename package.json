@@ -31,7 +31,6 @@
     "earcut": "^2.2.4",
     "fastify": "^5.12.7",
     "geotiff": "https://github.com/aschleck/geotiff.js/archive/32c24abbdacaf563ccc23391dafffd3d7f276c67.tar.gz",
-    "gts": "^6.0.2",
     "openid-client": "^6.8.8",
     "postgres": "^3.4.9",
     "typescript": "6.0.3"

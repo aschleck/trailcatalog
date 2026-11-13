@@ -13,9 +13,6 @@ js_library(
 ts_config(
     name = "tsconfig",
     src = "tsconfig.json",
-    deps = [
-        "//:node_modules/gts",
-    ],
 )
 
 npm_link_all_packages(name = "node_modules")
