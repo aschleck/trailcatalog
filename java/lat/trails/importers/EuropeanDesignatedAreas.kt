@@ -2,8 +2,6 @@ package lat.trails.importers
 
 import lat.trails.wire.PROTECTED_AREAS_COLLECTION_ID as COLLECTION_ID
 import mil.nga.geopackage.GeoPackageManager
-import mil.nga.sf.MultiPolygon
-import mil.nga.sf.Polygon
 import org.slf4j.LoggerFactory
 import org.trailcatalog.flags.parseFlags
 
@@ -79,16 +77,12 @@ fun main(args: Array<String>) {
   var points = 0
   for (row in geoPackage.getFeatureDao("ProtectedSite").queryForAll()) {
     val data = areas[(row.getValue("natDAId") as Number).toLong()]!!
-    val multiPolygon =
-        when (val geometry = row.geometry.geometry) {
-          is MultiPolygon -> geometry
-          is Polygon -> MultiPolygon(listOf(geometry))
-          else -> {
-            // Sites the EEA only has a center for
-            points += 1
-            continue
-          }
-        }
+    val multiPolygon = toMultiPolygon(row.geometry.geometry)
+    if (multiPolygon == null) {
+      // Sites the EEA only has a center for
+      points += 1
+      continue
+    }
     features.add(GeoPackageFeature(data, multiPolygon))
   }
   logger.info("Skipped {} sites without boundaries", points)

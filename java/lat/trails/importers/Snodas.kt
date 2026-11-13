@@ -2,7 +2,6 @@ package lat.trails.importers
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.awt.image.BufferedImage
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Path
@@ -11,11 +10,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-import javax.imageio.ImageIO
 import kotlin.math.PI
-import kotlin.math.atan
 import kotlin.math.floor
-import kotlin.math.sinh
 import org.slf4j.LoggerFactory
 import org.trailcatalog.flags.FlagSpec
 import org.trailcatalog.flags.createFlag
@@ -98,10 +94,7 @@ fun main(args: Array<String>) {
     // pmtiles convert merges the json row into the archive's metadata
     val channels = listOf(DEPTH_CM, WATER_MM).map(Channel::toMap)
     mbtiles.setMetadata("json", ObjectMapper().writeValueAsString(mapOf("channels" to channels)))
-    // PNG because the pixels are data, and lossy compression would corrupt them.
-    // TODO(april): write lossless WebP instead, which is 30% smaller. The encoder has natives for
-    // every platform we build on.
-    mbtiles.setMetadata("format", "png")
+    mbtiles.setMetadata("format", "webp")
     mbtiles.setMetadata("minzoom", "0")
     mbtiles.setMetadata("maxzoom", MAX_ZOOM.toString())
     mbtiles.setMetadata("bounds", "${depth.west},${depth.south},${depth.east},${depth.north}")
@@ -121,9 +114,7 @@ fun main(args: Array<String>) {
             }
           }
 
-          val bytes = ByteArrayOutputStream()
-          ImageIO.write(image, "png", bytes)
-          mbtiles.insertTile(x, y, z, bytes.toByteArray())
+          mbtiles.insertTile(x, y, z, encodeWebp(image))
           count += 1
         }
       }
@@ -146,10 +137,6 @@ private fun tileY(lat: Double, z: Int): Int {
   val mercator = Math.log(Math.tan(radians) + 1 / Math.cos(radians))
   return floor((1 - mercator / PI) / 2 * (1 shl z)).toInt()
 }
-
-// y is in tiles and can be fractional
-private fun tileLat(y: Double, z: Int): Double =
-    Math.toDegrees(atan(sinh(PI * (1 - 2 * y / (1 shl z)))))
 
 private fun readGrid(files: Map<String, ByteArray>, product: String): Grid {
   // File names look like us_ssmv11036tS__T0001TTNATS2026021505HP001.dat.gz. The product code

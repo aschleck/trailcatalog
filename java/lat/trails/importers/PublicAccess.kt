@@ -5,7 +5,6 @@ import com.google.common.geometry.S2LatLng
 import com.google.common.geometry.S2Polygon
 import lat.trails.wire.PUBLIC_LAND_COLLECTION_ID as COLLECTION_ID
 import mil.nga.geopackage.GeoPackageManager
-import mil.nga.sf.MultiPolygon
 import org.locationtech.proj4j.CRSFactory
 import org.locationtech.proj4j.CoordinateReferenceSystem
 import org.locationtech.proj4j.CoordinateTransformFactory
@@ -129,10 +128,11 @@ fun main(args: Array<String>) {
       val transform =
           CoordinateTransformFactory().createTransform(projections[result.geometry.srsId], wgs84)
       val geometry = result.geometry.geometry
-      if (geometry is MultiPolygon) {
-        features.add(GeoPackageFeature(data, geometry, transform))
-      } else {
+      val multiPolygon = toMultiPolygon(geometry)
+      if (multiPolygon == null) {
         logger.warn("Unexpected geometry type {}", geometry.javaClass.name)
+      } else {
+        features.add(GeoPackageFeature(data, multiPolygon, transform))
       }
     }
   }

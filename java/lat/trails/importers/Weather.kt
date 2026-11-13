@@ -307,7 +307,7 @@ private inline fun forEachCorner(row: Float, column: Float, visit: (Int, Double)
   }
 }
 
-private fun encodeWebp(image: BufferedImage): ByteArray {
+internal fun encodeWebp(image: BufferedImage): ByteArray {
   val writer = ImageIO.getImageWritersByMIMEType("image/webp").next()
   val param = WebPWriteParam(writer.locale)
   param.compressionMode = ImageWriteParam.MODE_EXPLICIT
@@ -326,5 +326,5 @@ private fun encodeWebp(image: BufferedImage): ByteArray {
 }
 
 // y is in tiles and can be fractional
-private fun tileLat(y: Double, z: Int): Double =
+internal fun tileLat(y: Double, z: Int): Double =
     Math.toDegrees(atan(sinh(PI * (1 - 2 * y / (1 shl z)))))

@@ -2,8 +2,6 @@ package lat.trails.importers
 
 import lat.trails.wire.JAPANESE_NATIONAL_PARKS_COLLECTION_ID as COLLECTION_ID
 import mil.nga.geopackage.GeoPackageManager
-import mil.nga.sf.MultiPolygon
-import mil.nga.sf.Polygon
 import org.slf4j.LoggerFactory
 import org.trailcatalog.flags.parseFlags
 
@@ -48,12 +46,10 @@ fun main(args: Array<String>) {
     val data = HashMap<String, String>()
     data["name"] = "${row.getValue("NAME")}国立公園"
     ZONES[row.getValue("ZONE") as String?]?.let { data["zone"] = it }
+    val geometry = row.geometry.geometry
     val multiPolygon =
-        when (val geometry = row.geometry.geometry) {
-          is MultiPolygon -> geometry
-          is Polygon -> MultiPolygon(listOf(geometry))
-          else -> throw IllegalStateException("Unexpected geometry ${geometry.geometryType}")
-        }
+        toMultiPolygon(geometry)
+            ?: throw IllegalStateException("Unexpected geometry ${geometry.geometryType}")
     features.add(GeoPackageFeature(data, multiPolygon))
   }
 

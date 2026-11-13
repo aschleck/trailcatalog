@@ -185,6 +185,9 @@ fun main(args: Array<String>) {
   Thread.ofVirtual().start(::purgeImagesForever)
   // We trust X-User-ID without checking it, so only the frontend on this host may reach us.
   Javalin.create { config ->
+    // Lazy so a request that never asks costs no lookup, and shared so a batch of keys in fetchData
+    // looks the user up once.
+    config.routes.before { ctx -> ctx.attribute(USER, lazy { findActiveUser(ctx) }) }
     config.routes.post("/api/data", ::fetchData)
     config.routes.get("/api/collections/{id}/covering", ::fetchCollectionCovering)
     config.routes.get("/api/collections/{id}/objects/{cell}", ::fetchCollectionObjects)
@@ -199,8 +202,6 @@ private val dispatcher = Executors.newVirtualThreadPerTaskExecutor()
 // Runs the keys in parallel, except that a write waits for every key before it and every key
 // after it waits for the write, so a read batched with a write still sees it.
 private fun fetchData(ctx: Context) {
-  // Shared so a batch of keys looks the user up once, see requireUser.
-  ctx.attribute(USER_IS_ACTIVE, lazy { optionalUser(ctx)?.let(::isUserActive) == true })
   val request = mapper.readTree(ctx.bodyInputStream())
   val responses = ArrayList<Future<Any>>()
   var barrier = 0
@@ -406,7 +407,7 @@ private fun getCurrentUser(ctx: Context): GetCurrentUserResponse {
   hikari.connection.use { connection ->
     connection
         .prepareStatement(
-            "SELECT id, display_name, picture_url FROM users WHERE id = ? AND enabled")
+            "SELECT id, display_name, picture_url FROM users WHERE id = ?")
         .apply {
           setObject(1, id)
         }
@@ -1203,16 +1204,29 @@ private fun prepareFolder(folder: Folder): PreparedWrite {
   }
 }
 
-private fun prepareLine(line: Line): PreparedWrite {
-  val id = parseUuid(line.id)
-  if (line.latLngE7Count % 2 != 0) {
+private fun checkLatLngE7(latLngE7: IntArray, kind: String, minPoints: Int): IntArray {
+  if (latLngE7.size % 2 != 0) {
     throw BadRequestResponse("Points are interleaved lat then lng")
   }
-
-  val pointCount = line.latLngE7Count / 2
-  if (pointCount < 2) {
-    throw BadRequestResponse("A line needs two points")
+  if (latLngE7.size / 2 < minPoints) {
+    throw BadRequestResponse("A $kind needs $minPoints points")
   }
+  for (i in 0 until latLngE7.size / 2) {
+    val lat = latLngE7[2 * i]
+    val lng = latLngE7[2 * i + 1]
+    if (abs(lat) > 90_0000000 || abs(lng) > 180_0000000) {
+      throw BadRequestResponse("$lat,$lng is not on the globe")
+    }
+  }
+  return latLngE7
+}
+
+private fun prepareLine(line: Line): PreparedWrite {
+  val id = parseUuid(line.id)
+  val latLngE7 =
+      checkLatLngE7(
+          IntArray(line.latLngE7Count) { line.getLatLngE7(it) }, "line", /* minPoints= */ 2)
+  val pointCount = latLngE7.size / 2
   if (line.elevationCentimetersCount != 0 && line.elevationCentimetersCount != pointCount) {
     throw BadRequestResponse("Elevations have to be one per point")
   }
@@ -1220,7 +1234,6 @@ private fun prepareLine(line: Line): PreparedWrite {
     throw BadRequestResponse("Times have to be one per point")
   }
 
-  val latLngE7 = IntArray(line.latLngE7Count) { line.getLatLngE7(it) }
   val cell =
       polylineToCell(
           S2Polyline(
@@ -1276,14 +1289,13 @@ private fun prepareLine(line: Line): PreparedWrite {
 
 private fun preparePoint(point: Point): PreparedWrite {
   val id = parseUuid(point.id)
-  if (abs(point.latE7) > 90_0000000 || abs(point.lngE7) > 180_0000000) {
-    throw BadRequestResponse("${point.latE7},${point.lngE7} is not on the globe")
-  }
+  val latLngE7 =
+      checkLatLngE7(intArrayOf(point.latE7, point.lngE7), "point", /* minPoints= */ 1)
 
   val cell =
       S2CellId.fromLatLng(S2LatLng.fromE7(point.latE7, point.lngE7))
           .parent(SimpleS2.HIGHEST_INDEX_LEVEL)
-  val geometry = DeltaLatLngE7.encode(intArrayOf(point.latE7, point.lngE7))
+  val geometry = DeltaLatLngE7.encode(latLngE7)
   val bound = S2LatLngRect.fromPoint(S2LatLng.fromE7(point.latE7, point.lngE7))
   val data = jsonOrEmptyObject(point.data)
 
@@ -1322,16 +1334,12 @@ private fun preparePoint(point: Point): PreparedWrite {
 
 private fun preparePolygon(polygon: Polygon): PreparedWrite {
   val id = parseUuid(polygon.id)
-  if (polygon.latLngE7Count % 2 != 0) {
-    throw BadRequestResponse("Points are interleaved lat then lng")
-  }
-
-  val pointCount = polygon.latLngE7Count / 2
-  if (pointCount < 3) {
-    throw BadRequestResponse("A polygon needs three points")
-  }
-
-  val latLngE7 = IntArray(polygon.latLngE7Count) { polygon.getLatLngE7(it) }
+  val latLngE7 =
+      checkLatLngE7(
+          IntArray(polygon.latLngE7Count) { polygon.getLatLngE7(it) },
+          "polygon",
+          /* minPoints= */ 3)
+  val pointCount = latLngE7.size / 2
   val ring =
       List(pointCount + 1) {
         val i = it % pointCount
@@ -1699,20 +1707,26 @@ private fun parseUuid(id: String): UUID {
   }
 }
 
-private const val USER_IS_ACTIVE = "userIsActive"
+private const val USER = "user"
 
 private fun requireUser(ctx: Context): UUID {
-  val user = optionalUser(ctx) ?: throw UnauthorizedResponse()
-  val requestUserIsActive = ctx.attribute<Lazy<Boolean>>(USER_IS_ACTIVE)
-  if (!(requestUserIsActive?.value ?: isUserActive(user))) {
-    throw UnauthorizedResponse()
-  }
-  return user
+  return optionalUser(ctx) ?: throw UnauthorizedResponse()
 }
 
-// A login cookie outlives a deleted or disabled account, so the header can name a user who no
-// longer exists.
-private fun isUserActive(user: UUID): Boolean {
+private fun optionalUser(ctx: Context): UUID? {
+  return checkNotNull(ctx.attribute<Lazy<UUID?>>(USER)).value
+}
+
+// The frontend sets this header from the login cookie and always overwrites what the browser sent,
+// so an empty one is a signed out browser. A login cookie outlives a deleted or disabled account,
+// so the header can name a user who no longer exists.
+private fun findActiveUser(ctx: Context): UUID? {
+  val id = ctx.header("X-User-ID")
+  if (id.isNullOrEmpty()) {
+    return null
+  }
+
+  val user = UUID.fromString(id)
   hikari.connection.use { connection ->
     connection
         .prepareStatement("SELECT 1 FROM users WHERE id = ? AND enabled")
@@ -1721,16 +1735,9 @@ private fun isUserActive(user: UUID): Boolean {
         }
         .executeQuery()
         .use { results ->
-          return results.next()
+          return if (results.next()) user else null
         }
   }
-}
-
-// The frontend sets this header from the login cookie and always overwrites what the browser sent,
-// so an empty one is a signed out browser.
-private fun optionalUser(ctx: Context): UUID? {
-  val id = ctx.header("X-User-ID")
-  return if (id.isNullOrEmpty()) null else UUID.fromString(id)
 }
 
 private fun <T> transact(block: (Connection) -> T): T {
@@ -1905,14 +1912,8 @@ private fun purgeImages(): Int {
   }
 }
 
-private data class WireLine(val id: UUID, val data: String, val latLngDegrees: ByteArray)
-
 private data class WirePath(
     val id: Long, val sourceWay: Long, val type: Int, val traits: Int, val latLngDegrees: ByteArray)
-
-private data class WirePoint(val id: UUID, val data: String, val latLngDegrees: ByteArray)
-
-private data class WirePolygon(val id: UUID, val data: String, val s2Polygon: ByteArray)
 
 private fun fetchCollectionCovering(ctx: Context) {
   // Revalidate this one response, because it is what tells a client the collection version.
@@ -2125,121 +2126,60 @@ private fun fetchTrailsLatObjects(
   snap: Int?,
 ) {
   hikari.connection.use { connection ->
-    // lines
-    connection
-      .prepareStatement(
-        "SELECT l.id, l.data, l.lat_lng_degrees "
-                + "FROM lines l "
-                + "WHERE "
-                + "l.collection = ? AND "
-                + "l.deleted IS NULL AND "
-                + cells.sql("l")
-      )
-      .apply {
-        setObject(1, collection)
-        cells.bind(this, 2)
-      }
-      .executeQuery()
-      .use { results ->
-        val lines = ArrayList<WireLine>()
-        while (results.next()) {
-          lines.add(
-            WireLine(
-              results.getObject(1) as UUID,
-              results.getString(2),
-              simplifyForSnap(results.getBytes(3), snap)
-            )
-          )
-        }
-        it.writeVarInt(lines.size)
-        for (line in lines) {
-          it.writeIdAndData(line.id, line.data)
-          // DeltaLatLngE7 leads with its own point count and needs no alignment, so the geometry
-          // goes to the wire in the encoding it is stored in.
-          it.write(line.latLngDegrees)
-        }
-      }
-
-    // polygons
-    connection
-      .prepareStatement(
-        "SELECT p.id, p.data, p.s2_polygon "
-                + "FROM polygons p "
-                + "WHERE "
-                + "p.collection = ? AND "
-                + "p.deleted IS NULL AND "
-                + cells.sql("p")
-      )
-      .apply {
-        setObject(1, collection)
-        cells.bind(this, 2)
-      }
-      .executeQuery()
-      .use { results ->
-        val polygons = ArrayList<WirePolygon>()
-        while (results.next()) {
-          val raw = results.getBytes(3)
-          val simplified =
-            if (snap == null) {
-              raw
-            } else {
-              S2Polygon().apply {
-                initToSimplified(
-                  S2Polygon.decode(ByteArrayInputStream(raw)),
-                  S1Angle.radians(snapRadians(snap) + 1e-15),
-                  /* snapToCellCenters= */ false
-                )
-              }.let {
-                val output = ByteArrayOutputStream()
-                it.encode(output)
-                output.toByteArray()
-              }
-            }
-          polygons.add(
-            WirePolygon(
-              results.getObject(1) as UUID,
-              results.getString(2),
-              simplified
-            )
-          )
-        }
-        it.writeVarInt(polygons.size)
-        for (polygon in polygons) {
-          it.writeIdAndData(polygon.id, polygon.data)
-          it.writeVarInt(polygon.s2Polygon.size)
-          it.write(polygon.s2Polygon)
-        }
-      }
-
-    // points
-    connection
-      .prepareStatement(
-        "SELECT p.id, p.data, p.lat_lng_degrees "
-                + "FROM points p "
-                + "WHERE "
-                + "p.collection = ? AND "
-                + "p.deleted IS NULL AND "
-                + cells.sql("p")
-      )
-      .apply {
-        setObject(1, collection)
-        cells.bind(this, 2)
-      }
-      .executeQuery()
-      .use { results ->
-        val points = ArrayList<WirePoint>()
-        while (results.next()) {
-          points.add(
-            WirePoint(results.getObject(1) as UUID, results.getString(2), results.getBytes(3)))
-        }
-        it.writeVarInt(points.size)
-        for (point in points) {
-          it.writeIdAndData(point.id, point.data)
-          // already encoded with DeltaLatLngE7
-          it.write(point.latLngDegrees)
-        }
-      }
+    // DeltaLatLngE7 leads with its own point count and needs no alignment, so line and point
+    // geometry goes to the wire in the encoding it is stored in.
+    writeTrailsLatObjects(it, connection, "lines", "lat_lng_degrees", collection, cells) { raw ->
+      write(simplifyForSnap(raw, snap))
+    }
+    writeTrailsLatObjects(it, connection, "polygons", "s2_polygon", collection, cells) { raw ->
+      val polygon = simplifyPolygonForSnap(raw, snap)
+      writeVarInt(polygon.size)
+      write(polygon)
+    }
+    writeTrailsLatObjects(it, connection, "points", "lat_lng_degrees", collection, cells) { raw ->
+      write(raw)
+    }
   }
+}
+
+// count, then id_lsb,id_msb,data_size,data,geometry for each. Keep in sync with
+// collection_loader.ts#load.
+private fun writeTrailsLatObjects(
+  it: DelegatingEncodedOutputStream,
+  connection: Connection,
+  table: String,
+  geometryColumn: String,
+  collection: UUID,
+  cells: CellFilter,
+  writeGeometry: DelegatingEncodedOutputStream.(ByteArray) -> Unit,
+) {
+  connection
+    .prepareStatement(
+      "SELECT o.id, o.data, o.${geometryColumn} "
+              + "FROM ${table} o "
+              + "WHERE "
+              + "o.collection = ? AND "
+              + "o.deleted IS NULL AND "
+              + cells.sql("o")
+    )
+    .apply {
+      setObject(1, collection)
+      cells.bind(this, 2)
+    }
+    .executeQuery()
+    .use { results ->
+      val objects = ByteArrayOutputStream()
+      var count = 0
+      DelegatingEncodedOutputStream(objects).use { out ->
+        while (results.next()) {
+          count += 1
+          out.writeIdAndData(results.getObject(1) as UUID, results.getString(2))
+          out.writeGeometry(results.getBytes(3))
+        }
+      }
+      it.writeVarInt(count)
+      it.write(objects.toByteArray())
+    }
 }
 
 private fun fetchTrailcatalogPaths(
@@ -2486,4 +2426,19 @@ private fun simplifyForSnap(latLngDegrees: ByteArray, snap: Int?): ByteArray {
 
   return DeltaLatLngE7.encode(
       simplifyLatLngE7(DeltaLatLngE7.decode(latLngDegrees), snapEpsilon(snap)))
+}
+
+private fun simplifyPolygonForSnap(s2Polygon: ByteArray, snap: Int?): ByteArray {
+  if (snap == null) {
+    return s2Polygon
+  }
+
+  val simplified = S2Polygon()
+  simplified.initToSimplified(
+      S2Polygon.decode(ByteArrayInputStream(s2Polygon)),
+      S1Angle.radians(snapRadians(snap) + 1e-15),
+      /* snapToCellCenters= */ false)
+  val output = ByteArrayOutputStream()
+  simplified.encode(output)
+  return output.toByteArray()
 }

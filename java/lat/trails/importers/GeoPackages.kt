@@ -5,7 +5,9 @@ import com.google.common.geometry.S2Polygon
 import java.nio.file.Path
 import java.util.UUID
 import lat.trails.common.assemblePolygon
+import mil.nga.sf.Geometry
 import mil.nga.sf.MultiPolygon
+import mil.nga.sf.Polygon
 import org.locationtech.proj4j.CoordinateTransform
 import org.locationtech.proj4j.ProjCoordinate
 import org.slf4j.LoggerFactory
@@ -33,6 +35,15 @@ fun toS2Polygon(geometry: MultiPolygon, transform: CoordinateTransform?): S2Poly
       }
     }
   })
+}
+
+/** Wraps a Polygon as a MultiPolygon, or gives null for a geometry with no area. */
+fun toMultiPolygon(geometry: Geometry): MultiPolygon? {
+  return when (geometry) {
+    is MultiPolygon -> geometry
+    is Polygon -> MultiPolygon(listOf(geometry))
+    else -> null
+  }
 }
 
 class GeoPackageFeature(
