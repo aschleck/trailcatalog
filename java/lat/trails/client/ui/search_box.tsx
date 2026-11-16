@@ -43,6 +43,7 @@ export const EMPTY_SEARCH: SearchState =
     {query: '', results: undefined, highlighted: 0, searching: false};
 
 const BOUNDARY_LABELS = new Map<number, string>([
+  [RelationCategory.BOUNDARY_CITY_PARK, 'Park'],
   [RelationCategory.BOUNDARY_CLIMBING_AREA, 'Climbing area'],
   [RelationCategory.BOUNDARY_CLIMBING_BOULDER, 'Boulder'],
   [RelationCategory.BOUNDARY_CLIMBING_CRAG, 'Crag'],

@@ -86,7 +86,7 @@ fun boundaryCategory(kvs: List<Int>, stringTable: StringTable): RelationCategory
   var category = RelationCategory.ANY
   var adminLevel: RelationCategory? = null
   var administrative = false
-  var natureReserve = false
+  var leisure: ByteString? = null
   for (i in 0 until kvs.size step 2) {
     val value = stringTable.getS(kvs[i + 1])
     when (stringTable.getS(kvs[i])) {
@@ -96,7 +96,7 @@ fun boundaryCategory(kvs: List<Int>, stringTable: StringTable): RelationCategory
         administrative = boundary == RelationCategory.BOUNDARY_ADMINISTRATIVE
         category = category.coerceAtLeast(RelationCategory.BOUNDARY).coerceAtLeast(boundary)
       }
-      LEISURE_BS -> natureReserve = value == NATURE_RESERVE_BS
+      LEISURE_BS -> leisure = value
       PROTECT_CLASS_BS ->
         category =
             category
@@ -110,9 +110,14 @@ fun boundaryCategory(kvs: List<Int>, stringTable: StringTable): RelationCategory
     category = category.coerceAtLeast(adminLevel)
   }
   // Only when it's nothing else, because many protected areas and national parks are also tagged
-  // leisure=nature_reserve.
-  if (category == RelationCategory.ANY && natureReserve) {
-    category = RelationCategory.BOUNDARY_NATURE_RESERVE
+  // leisure=nature_reserve or leisure=park.
+  if (category == RelationCategory.ANY) {
+    category =
+        when (leisure) {
+          NATURE_RESERVE_BS -> RelationCategory.BOUNDARY_NATURE_RESERVE
+          PARK_BS -> RelationCategory.BOUNDARY_CITY_PARK
+          else -> category
+        }
   }
   return category
 }

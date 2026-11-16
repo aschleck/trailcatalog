@@ -110,6 +110,7 @@ enum class PointCategory(override val id: Int) : Category<PointCategory> {
       PARK_NATIONAL_PARK(PARK.id * ENUM_SIZE + 1),
       PARK_NATURE_RESERVE(PARK.id * ENUM_SIZE + 2),
       PARK_PROTECTED_AREA(PARK.id * ENUM_SIZE + 3),
+      PARK_CITY_PARK(PARK.id * ENUM_SIZE + 4),
     PLACE(ANY.id * ENUM_SIZE + 12),
       PLACE_COUNTRY(PLACE.id * ENUM_SIZE + 1),
       PLACE_STATE(PLACE.id * ENUM_SIZE + 2),
@@ -151,6 +152,7 @@ enum class RelationCategory(override val id: Int) : Category<RelationCategory> {
         BOUNDARY_CLIMBING_BOULDER(BOUNDARY_CLIMBING.id * ENUM_SIZE + 2),
         BOUNDARY_CLIMBING_CRAG(BOUNDARY_CLIMBING.id * ENUM_SIZE + 3),
       BOUNDARY_NATURE_RESERVE(BOUNDARY.id * ENUM_SIZE + 7),
+      BOUNDARY_CITY_PARK(BOUNDARY.id * ENUM_SIZE + 8),
   ROUTE(ANY.id * ENUM_SIZE + 2),
       TRANSPORT(ROUTE.id * ENUM_SIZE + 1),
         TRANSPORT_BUS(TRANSPORT.id * ENUM_SIZE + 1),
@@ -206,6 +208,8 @@ val PARK_POINT_CATEGORIES: Map<RelationCategory, PointCategory> =
               it to PointCategory.PARK_NATURE_RESERVE
             RelationCategory.BOUNDARY_PROTECTED_AREA.isParentOf(it) ->
               it to PointCategory.PARK_PROTECTED_AREA
+            RelationCategory.BOUNDARY_CITY_PARK.isParentOf(it) ->
+              it to PointCategory.PARK_CITY_PARK
             else -> null
           }
         }

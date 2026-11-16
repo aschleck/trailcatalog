@@ -164,6 +164,20 @@ class ExtractRelationsTest {
   }
 
   @Test
+  fun testCityParkIsABoundaryWhenNothingElse() {
+    assertThat(
+            categoryOf("type" to "multipolygon", "leisure" to "park", "name" to "The Regent's Park"))
+        .isEqualTo(RelationCategory.BOUNDARY_CITY_PARK)
+    assertThat(
+            categoryOf(
+                "type" to "multipolygon",
+                "leisure" to "park",
+                "boundary" to "protected_area",
+                "name" to "Discovery Park"))
+        .isEqualTo(RelationCategory.BOUNDARY_PROTECTED_AREA)
+  }
+
+  @Test
   fun testLakeThatIsAlsoABoundaryStaysABoundary() {
     assertThat(
             categoryOf(

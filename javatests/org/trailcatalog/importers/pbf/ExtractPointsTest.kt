@@ -177,6 +177,9 @@ class ExtractPointsTest {
         .isEqualTo(RelationCategory.BOUNDARY_NATURE_RESERVE)
     assertThat(parkOf(ring, "boundary" to "administrative", "name" to "X"))
         .isEqualTo(RelationCategory.ANY)
+    assertThat(parkOf(ring, "leisure" to "park", "name" to "Volunteer Park"))
+        .isEqualTo(RelationCategory.BOUNDARY_CITY_PARK)
+    assertThat(parkOf(ring, "leisure" to "park")).isEqualTo(RelationCategory.ANY)
   }
 
   @Test

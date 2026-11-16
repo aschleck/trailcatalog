@@ -104,6 +104,7 @@ const AREA_LOOKS = new Map<number, Look>([
   [PointCategory.PARK_NATIONAL_PARK, getLook(PARK_LABEL)],
   [PointCategory.PARK_NATURE_RESERVE, getLook(PARK_LABEL)],
   [PointCategory.PARK_PROTECTED_AREA, getLook(PARK_LABEL)],
+  [PointCategory.PARK_CITY_PARK, getLook(PARK_LABEL)],
   [PointCategory.PLACE_COUNTRY, COUNTRY_LOOK],
   [PointCategory.PLACE_STATE, STATE_LOOK],
   [PointCategory.PLACE_CITY, getLook(CITY_LABEL)],
