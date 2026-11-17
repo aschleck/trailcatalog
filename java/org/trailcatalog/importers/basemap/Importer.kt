@@ -289,6 +289,11 @@ private fun processPbfs(pbfs: List<Path>, hikari: HikariDataSource) {
   }
 
   hikari.connection.use {
+    // Autovacuum never analyzes partitioned tables, so the query planner will end up seq scanning
+    // massive tables and queries will time out under load.
+    println("Analyzing partitioned tables")
+    it.prepareStatement("ANALYZE ${PARTITIONED_TABLES.joinToString(", ")}").execute()
+
     println("Updating epoch")
     it.prepareStatement(
         "INSERT INTO active_epoch (epoch) VALUES (?) ON CONFLICT DO NOTHING").apply {
