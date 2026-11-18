@@ -21,8 +21,8 @@
           src = pkgs.fetchFromGitHub {
             owner = "aschleck";
             repo = "reshape";
-            rev = "d6f6a495d57e5b6597100619a9a1f3e1059eb5ab";
-            hash = "sha256-1xL0bd2wqhvXo5Ta6EFDyQMkeWb5OKBzVAhHW0VZjEg=";
+            rev = "55821e400e09468bfcf77a1b7c576e2632f9fa10";
+            hash = "sha256-7XIYc1gk4YbrT4dG6JMZxMzlQtzS7jeMBbGKI987MMU=";
           };
           cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
             inherit src;
