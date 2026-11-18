@@ -2092,7 +2092,11 @@ private fun writeLinesById(
 private fun DelegatingEncodedOutputStream.writeIdAndData(id: UUID, data: String) {
   writeLong(id.leastSignificantBits)
   writeLong(id.mostSignificantBits)
-  val utf8 = data.toByteArray(StandardCharsets.UTF_8)
+  writeUtf8(data)
+}
+
+private fun DelegatingEncodedOutputStream.writeUtf8(value: String) {
+  val utf8 = value.toByteArray(StandardCharsets.UTF_8)
   writeVarInt(utf8.size)
   write(utf8)
 }
@@ -2277,8 +2281,13 @@ private fun fetchTrailcatalogPoints(
   hikariTrailcatalog.connection.use { connection ->
     connection
       .prepareStatement(
-        "SELECT p.id, p.type, p.names->>'name', p.marker_degrees_e7, p.rank "
+        "SELECT p.id, p.type, p.names->>'name', p.marker_degrees_e7, p.rank, l.languages, l.names "
                 + "FROM points p "
+                + "LEFT JOIN LATERAL ("
+                + "SELECT array_agg(substr(e.key, 6)) AS languages, array_agg(e.value) AS names "
+                + "FROM jsonb_each_text(p.names) e "
+                + "WHERE e.key <> 'name' AND e.value IS DISTINCT FROM p.names->>'name'"
+                + ") l ON true "
                 + "WHERE "
                 + "p.epoch = ? AND "
                 + (if (maxRank != null) "p.rank <= ? AND " else "")
@@ -2302,17 +2311,23 @@ private fun fetchTrailcatalogPoints(
               continue
             }
             count += 1
-            // id,type,name,marker,rank
+            // id,type,name,marker,rank,translations
             out.writeVarLong(results.getLong(1))
             out.writeVarInt(results.getInt(2))
-            val name = (results.getString(3) ?: "").toByteArray(Charsets.UTF_8)
-            out.writeVarInt(name.size)
-            out.write(name)
+            out.writeUtf8(results.getString(3) ?: "")
             // Stored as the little endian lat then lng E7 pair the client reads.
             out.write(results.getBytes(4))
             // One more than the rank, so that 0 can stand for an unranked point
             val rank = results.getInt(5)
             out.writeVarInt(if (results.wasNull()) 0 else rank + 1)
+            val languages = results.getArray(6)?.array as Array<*>? ?: emptyArray<String>()
+            val translations = results.getArray(7)?.array as Array<*>? ?: emptyArray<String>()
+            out.writeVarInt(languages.size)
+            for (i in languages.indices) {
+              // language,name
+              out.writeUtf8(languages[i] as String)
+              out.writeUtf8(translations[i] as String)
+            }
           }
         }
         it.writeVarInt(count)

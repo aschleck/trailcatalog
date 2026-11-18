@@ -11,6 +11,7 @@ tc_ts_project(
         "//js/map/workers",
         "//js/map/workers/raster",
         "//js/map/workers/tiles",
+        "//js/i18n",
         "@dev_april_corgi//js/server:client",
     ],
 )

@@ -15,6 +15,7 @@ tc_ts_project(
         "//java/org/trailcatalog/client/points",
         "//java/org/trailcatalog/models:models-ts",
         "//java/org/trailcatalog/s2",
+        "//js/i18n",
         "//js/map",
         "//js/map/common",
         "//js/map/layers",
@@ -27,5 +28,6 @@ tc_ts_project(
         "//js/map/workers/tiles",
         "//js/units",
         "@dev_april_corgi//js/common",
+        "@dev_april_corgi//js/server:client",
     ],
 )

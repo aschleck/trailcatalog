@@ -2,6 +2,8 @@ import { KIND_PACKED_POINT, OBJECTS_WIRE_VERSION } from 'java/lat/trails/wire/wi
 import { S2LatLng, S2LatLngRect } from 'java/org/trailcatalog/s2';
 import { checkExhaustive } from 'external/dev_april_corgi+/js/common/asserts';
 import { LittleEndianView } from 'external/dev_april_corgi+/js/common/little_endian_view';
+import { getLanguage } from 'external/dev_april_corgi+/js/server/ssr_aware';
+import { getNameLanguages } from 'js/i18n/languages';
 import { clamp } from 'external/dev_april_corgi+/js/common/math';
 import { POINTS_ATLAS_SIZE, pointsAtlasIndex } from 'java/org/trailcatalog/client/points/points_atlas';
 import { aDescendsB, PointCategory } from 'java/org/trailcatalog/models/categories';
@@ -45,6 +47,8 @@ interface Look {
   // Sets the name in spaced capitals, see glypher#track
   caps: boolean;
 }
+
+const NAME_LANGUAGES = getNameLanguages(getLanguage());
 
 // A darker shade of the contours' brown, so a name reads as part of the terrain. FONT_SIZE is 28,
 // so names are about 12px.
@@ -571,7 +575,7 @@ export class PointCollectionLayer extends Layer {
     const points = [];
     const count = source.getVarInt32();
     for (let i = 0; i < count; ++i) {
-      // id,type,name,marker,rank
+      // id,type,name,marker,rank,translations
       const id = source.getVarBigInt64();
       const type = source.getVarInt32();
       const name = TEXT_DECODER.decode(source.sliceInt8(source.getVarInt32()));
@@ -579,9 +583,18 @@ export class PointCollectionLayer extends Layer {
       const lngE7 = source.getInt32();
       // one more than the rank, or 0 for unranked
       const rankPlusOne = source.getVarInt32();
+      const translations = new Map<string, string>();
+      const translationCount = source.getVarInt32();
+      for (let j = 0; j < translationCount; ++j) {
+        // language,name
+        const language = TEXT_DECODER.decode(source.sliceInt8(source.getVarInt32()));
+        translations.set(language, TEXT_DECODER.decode(source.sliceInt8(source.getVarInt32())));
+      }
+      const label =
+          NAME_LANGUAGES.map(language => translations.get(language)).find(t => t) ?? name;
       const data: Data = {id: Number(id), type};
-      if (name) {
-        data.name = name;
+      if (label) {
+        data.name = label;
       }
       if (rankPlusOne > 0) {
         data.rank = rankPlusOne - 1;

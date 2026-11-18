@@ -2,6 +2,7 @@ import { checkArgument, checkExhaustive, checkExists } from 'external/dev_april_
 import { DefaultMap } from 'external/dev_april_corgi+/js/common/collections';
 import { LittleEndianView } from 'external/dev_april_corgi+/js/common/little_endian_view';
 import { clamp } from 'external/dev_april_corgi+/js/common/math';
+import { getNameLanguages } from 'js/i18n/languages';
 
 import { RgbaU32, TileId, Vec2 } from '../../common/types';
 import { LinePattern, LineProgram } from '../../rendering/line_program';
@@ -63,7 +64,8 @@ interface LineStyle {
 
 interface LineTextStyle {
   filters: Match[];
-  preferred: string;
+  // Keys to read the text from before fallback, best first
+  preferred: string[];
   fallback: string;
   fill: RgbaU32;
   stroke: RgbaU32;
@@ -239,7 +241,7 @@ interface Feature {
   starts: number[];
 }
 
-const PREFERRED_LANGUAGE = navigator.language.split('-')[0];
+const NAME_KEYS = getNameLanguages(navigator.language).map(language => `name:${language}`);
 
 // How far apart candidate labels along a line start at styleZoom, which the viewport zoom
 // stretches up to twice as far by the next bucket. The placer thins them to its repeat distance.
@@ -478,19 +480,8 @@ class MbtileLoader {
         }
       }
       for (const lineText of lineTexts) {
-        let textFallback;
-        let textPreferred;
-        for (let i = 0; i < lineText.tags.length; i += 2) {
-          const key = lineText.layer.keys[lineText.tags[i + 0]];
-          // Contours label their numeric height
-          if (key === style.fallback) {
-            textFallback = String(lineText.layer.values[lineText.tags[i + 1]]);
-          } else if (key === style.preferred) {
-            textPreferred = String(lineText.layer.values[lineText.tags[i + 1]]);
-          }
-        }
-
-        const text = textPreferred ?? textFallback;
+        const text =
+            getPreferredValue(lineText.layer, lineText.tags, style.preferred, style.fallback);
         if (!text) {
           continue;
         }
@@ -579,18 +570,7 @@ class MbtileLoader {
 
     for (const [style, points] of pointGroups) {
       for (const point of points) {
-        let textFallback;
-        let textPreferred;
-        for (let i = 0; i < point.tags.length; i += 2) {
-          const key = point.layer.keys[point.tags[i + 0]];
-          if (key === 'name') {
-            textFallback = point.layer.values[point.tags[i + 1]] as string;
-          } else if (key === `name:${PREFERRED_LANGUAGE}`) {
-            textPreferred = point.layer.values[point.tags[i + 1]] as string;
-          }
-        }
-
-        const text = textPreferred ?? textFallback;
+        const text = getPreferredValue(point.layer, point.tags, NAME_KEYS, 'name');
         if (text) {
           const wrapped = segmentLabel(text, style.wrapGraphemes ?? 8);
           response.labels.push({
@@ -986,4 +966,25 @@ function matches(tags: number[], keys: string[], values: ValueType[], filters: M
   }
 
   return true;
+}
+
+/** Returns the value of the first of preferred that a feature has, or else of fallback. */
+function getPreferredValue(
+    layer: Layer, tags: number[], preferred: string[], fallback: string): string|undefined {
+  for (const key of preferred) {
+    const value = getTagValue(layer, tags, key);
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return getTagValue(layer, tags, fallback);
+}
+
+function getTagValue(layer: Layer, tags: number[], key: string): string|undefined {
+  for (let i = 0; i < tags.length; i += 2) {
+    if (layer.keys[tags[i + 0]] === key) {
+      return String(layer.values[tags[i + 1]]); // contour heights are numbers
+    }
+  }
+  return undefined;
 }

@@ -3,6 +3,7 @@ import { checkExhaustive, checkExists } from 'external/dev_april_corgi+/js/commo
 import { HashMap, HashSet } from 'external/dev_april_corgi+/js/common/collections';
 import { Task } from 'external/dev_april_corgi+/js/common/queued_worker_pool';
 import { getLanguage } from 'external/dev_april_corgi+/js/server/ssr_aware';
+import { getNameLanguages } from 'js/i18n/languages';
 
 import { projectS2LatLng, ScreenProjection, SphericalCone } from '../camera';
 import { finestTileAt } from '../common/math';
@@ -46,7 +47,7 @@ function labelKey(label: Label): string {
   return `${label.graphemes.join('')}|${cx},${cy}`;
 }
 
-const PREFERRED_LANGUAGE = getLanguage().split('-')[0];
+const NAME_KEYS = getNameLanguages(getLanguage()).map(language => `name:${language}`);
 
 // Blue enough to stand off the cream base
 const ICE_FILL = 0xE6F2F8E0 as RgbaU32;
@@ -71,7 +72,7 @@ const INDEX_CONTOUR_LABEL: LineTextStyle = {
     key: 'nth_line',
     value: 5,
   }],
-  preferred: 'height',
+  preferred: [],
   fallback: 'height',
   fill: 0x8A6E4BFF as RgbaU32,
   stroke: 0xF4F0E8FF as RgbaU32,
@@ -1844,7 +1845,7 @@ export const NATURE: Readonly<Style> = {
               'trunk_link',
             ],
           }],
-          preferred: 'shield_text',
+          preferred: ['shield_text'],
           fallback: 'name',
           fill: 0x655F57FF as RgbaU32,
           stroke: 0xFFFFFFDD as RgbaU32,
@@ -1874,7 +1875,7 @@ export const NATURE: Readonly<Style> = {
               'tertiary_link',
             ],
           }],
-          preferred: `name:${PREFERRED_LANGUAGE}`,
+          preferred: NAME_KEYS,
           fallback: 'name',
           fill: 0x736D64FF as RgbaU32,
           stroke: 0xFFFFFFDD as RgbaU32,
@@ -1902,7 +1903,7 @@ export const NATURE: Readonly<Style> = {
               'road',
             ],
           }],
-          preferred: `name:${PREFERRED_LANGUAGE}`,
+          preferred: NAME_KEYS,
           fallback: 'name',
           fill: 0x807A71FF as RgbaU32,
           stroke: 0xFFFFFFDD as RgbaU32,
@@ -1940,7 +1941,7 @@ export const NATURE: Readonly<Style> = {
       maxZoom: 31,
       lineTexts: [{
         filters: [],
-        preferred: `name:${PREFERRED_LANGUAGE}`,
+        preferred: NAME_KEYS,
         fallback: 'name',
         fill: WATER_TEXT_FILL,
         stroke: WATER_TEXT_STROKE,
@@ -2013,7 +2014,7 @@ export const NATURE: Readonly<Style> = {
             'stream',
           ],
         }],
-        preferred: `name:${PREFERRED_LANGUAGE}`,
+        preferred: NAME_KEYS,
         fallback: 'name',
         fill: WATER_TEXT_FILL,
         stroke: WATER_TEXT_STROKE,

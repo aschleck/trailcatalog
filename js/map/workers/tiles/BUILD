@@ -12,6 +12,7 @@ tc_ts_project(
         "//js/map/common",
         "//js/map/rendering",
         "//js/map/workers",
+        "//js/i18n",
         "@dev_april_corgi//js/common",
     ],
 )
