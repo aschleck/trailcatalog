@@ -13,6 +13,9 @@ import org.trailcatalog.models.RelationCategory
 import org.trailcatalog.models.getPathSourceWay
 import org.trailcatalog.models.pathId
 import org.trailcatalog.proto.RelationGeometry
+import org.trailcatalog.proto.RelationMemberDirection
+import org.trailcatalog.proto.RelationMemberDirection.BACKWARD
+import org.trailcatalog.proto.RelationMemberDirection.FORWARD
 import org.trailcatalog.proto.WayGeometry
 
 private val logger = LoggerFactory.getLogger(CreateTrails::class.java)
@@ -50,11 +53,12 @@ class CreateTrails
     }
 
     val orderedArray = flattened.ids.toLongArray()
-    val polyline = pathsToPolyline(orderedArray, mapped)
+    val traced = orderedArray.copyOfRange(0, flattened.tracedCount)
+    val polyline = pathsToPolyline(traced, mapped)
     var downMeters = 0f
     var upMeters = 0f
     var lengthMeters = 0.0
-    for (pathId in orderedArray) {
+    for (pathId in traced) {
       val way = ways[getPathSourceWay(pathId)]
       if (way == null) {
         downMeters = Float.NaN
@@ -97,8 +101,11 @@ private const val CHILD_RELATION_PATH_ID_OFFSET = Long.MAX_VALUE / 2 + 1
 
 fun childRelationPathId(relationId: Long): Long = 2 * relationId + CHILD_RELATION_PATH_ID_OFFSET
 
-/** Oriented way IDs in traversal order, and whether they trace as one continuous line. */
-class FlatWays(val ids: List<Long>, val continuous: Boolean)
+/**
+ * Oriented way IDs in traversal order, and whether they trace as one continuous line. The ways from
+ * [tracedCount] on are the ones the route rides only in the direction opposite the line.
+ */
+class FlatWays(val ids: List<Long>, val tracedCount: Int, val continuous: Boolean)
 
 /**
  * Returns oriented way IDs in the given relation. Fills in `mapped` (a map from oriented relation
@@ -115,7 +122,8 @@ fun flattenWays(
     mapped: MutableMap<Long, List<LatLngE7>>,
     ways: MutableMap<Long, WayGeometry>): FlatWays {
   val ids = ArrayList<Long>(geometry.membersList.count { it.hasRelation() || it.hasWay() })
-  val childRelations = HashMap<Long, List<Long>>()
+  val childRelations = HashMap<Long, FlatWays>()
+  val directions = HashMap<Long, RelationMemberDirection>()
   var continuous = true
   for (member in geometry.membersList) {
     if (member.hasNodeId()) {
@@ -125,9 +133,9 @@ fun flattenWays(
       val child = flattenWays(member.relation, mapped, ways)
       continuous = continuous && child.continuous
       ids.add(id)
-      childRelations[id] = child.ids
+      childRelations[id] = child
       val childLatLngs = ArrayList<LatLngE7>()
-      for (childChildId in child.ids) {
+      for (childChildId in child.ids.subList(0, child.tracedCount)) {
         val points = mapped[childChildId.and(1L.inv())]!!
         if (points.size < 2) {
           continue
@@ -145,6 +153,7 @@ fun flattenWays(
       mapped[id] = childLatLngs
     } else if (member.hasWay()) {
       ids.add(pathId(member.way.wayId))
+      directions[pathId(member.way.wayId)] = member.direction
       val raw = member.way.latLngE7List
       val latLngs = ArrayList<LatLngE7>(member.way.latLngE7Count / 2)
       for (i in 0 until member.way.latLngE7Count step 2) {
@@ -158,37 +167,55 @@ fun flattenWays(
   val filtered = ids.filter { mapped[it]!!.isNotEmpty() }
   if (filtered.isEmpty()) {
     // This is the case where a relation has only a node inside of it?
-    return FlatWays(filtered, continuous)
+    return FlatWays(filtered, filtered.size, continuous)
   }
 
-  val oriented = orientPaths(filtered, mapped)
+  val oriented = orientPaths(filtered, mapped, directions)
   val flatIds = ArrayList<Long>()
-  for (childId in oriented.ids) {
+  val alternates = ArrayList<Long>()
+  for ((i, childId) in oriented.ids.withIndex()) {
+    val into = if (i < oriented.tracedCount) flatIds else alternates
     if (childId >= CHILD_RELATION_PATH_ID_OFFSET) {
-      val childIds = childRelations[childId.and(1L.inv())]!!
+      val child = childRelations[childId.and(1L.inv())]!!
+      val childTraced = child.ids.subList(0, child.tracedCount)
       if (childId % 2 == 0L) {
-        flatIds.addAll(childIds)
+        into.addAll(childTraced)
       } else {
-        childIds.reversed().forEach { flatIds.add(it.xor(1L)) }
+        childTraced.reversed().forEach { into.add(it.xor(1L)) }
       }
+      alternates.addAll(child.ids.subList(child.tracedCount, child.ids.size))
     } else {
-      flatIds.add(childId)
+      into.add(childId)
     }
   }
-  return FlatWays(flatIds, continuous && oriented.continuous)
+  val tracedCount = flatIds.size
+  flatIds.addAll(alternates)
+  return FlatWays(flatIds, tracedCount, continuous && oriented.continuous)
 }
 
 // A maximal stretch of ways that meet nose to tail at vertices where nothing else joins, so it has
-// no choices inside it.
+// no choices inside it. `rides` is 1 if the route rides it only start to end, -1 if only end to
+// start, and 0 if either way. `oneWay` is whether every way in it has a role giving its direction.
 private class Run(
-    val ids: List<Long>, val start: LatLngE7, val end: LatLngE7, val meters: Double)
+    val ids: List<Long>,
+    val start: LatLngE7,
+    val end: LatLngE7,
+    val meters: Double,
+    val rides: Int,
+    val oneWay: Boolean)
 
 // A run in a chain, reversed when the chain walks it end to start.
 private class Step(val run: Int, val reversed: Boolean)
 
-private class Chain(val ids: List<Long>, val meters: Double)
+private class Chain(
+    val ids: List<Long>,
+    val meters: Double,
+    val start: LatLngE7,
+    val end: LatLngE7,
+    val vertices: Set<LatLngE7>,
+    val oneWay: Boolean)
 
-private class OrientedPaths(val ids: LongArray, val continuous: Boolean)
+private class OrientedPaths(val ids: LongArray, val tracedCount: Int, val continuous: Boolean)
 
 /**
  * Walks the ways of a relation nose to tail, setting the low bit on the ones that run backwards.
@@ -199,9 +226,15 @@ private class OrientedPaths(val ids: LongArray, val continuous: Boolean)
  * of it, but in practice that's a mapping mistake rather than a route anyone walks. Relations that
  * branch have no one line at all, and there taking the longest first leaves the main line whole
  * and puts the spurs after it.
+ *
+ * A route that splits onto a pair of one-way streets rides each side in only one direction, and the
+ * forward and backward roles say which. We follow one direction of travel, so the line takes one
+ * side of each split, and the other sides go last because riding the line never uses them.
  */
 private fun orientPaths(
-    ordered: List<Long>, pathPolylines: Map<Long, List<LatLngE7>>): OrientedPaths {
+    ordered: List<Long>,
+    pathPolylines: Map<Long, List<LatLngE7>>,
+    directions: Map<Long, RelationMemberDirection>): OrientedPaths {
   val incident = HashMap<LatLngE7, MutableList<Int>>()
   for (i in ordered.indices) {
     val points = pathPolylines[ordered[i]]!!
@@ -260,7 +293,21 @@ private fun orientPaths(
         start = points.last()
       }
     }
-    runs.add(Run(ids, start, end, meters))
+    val rides = ids.mapNotNull { id ->
+      val reversed = id.and(1L) != 0L
+      when (directions[id.and(1L.inv())]) {
+        FORWARD -> if (reversed) -1 else 1
+        BACKWARD -> if (reversed) 1 else -1
+        else -> null
+      }
+    }.toSet()
+    val oneWay = ids.all {
+      val direction = directions[it.and(1L.inv())]
+      direction == FORWARD || direction == BACKWARD
+    }
+    // Roles that disagree within a run are a mapping mistake, and tracing the run either way is
+    // better than stranding it.
+    runs.add(Run(ids, start, end, meters, rides.singleOrNull() ?: 0, oneWay))
   }
 
   // Now hang the runs off each other
@@ -270,23 +317,44 @@ private fun orientPaths(
     endpoints.getOrPut(runs[i].end) { ArrayList() }.add(i)
   }
   val hung = BooleanArray(runs.size)
-  val longestAt = { vertex: LatLngE7 ->
-    endpoints[vertex]!!.filter { !hung[it] }.maxByOrNull { runs[it].meters }
+  val canRide = { run: Int, reversed: Boolean ->
+    runs[run].rides == 0 || runs[run].rides == (if (reversed) -1 else 1)
   }
+  // Roles only choose between the sides of a split, meaning runs that join the same two vertices.
+  // Elsewhere they are too often wrong to trust over length, so a run the roles say we can't ride
+  // loses only to a side of its split that we can.
+  //
+  // A one-way run that leads back to a vertex already in the chain is the other side of a split,
+  // and riding it would turn us around, so we take it only when nothing else goes on.
+  val longestFrom = { vertex: LatLngE7, leaving: Boolean, visited: Set<LatLngE7> ->
+    val candidates = endpoints[vertex]!!.filter { !hung[it] }
+    val far = { run: Int -> if (runs[run].start == vertex) runs[run].end else runs[run].start }
+    val rideable = { run: Int ->
+      canRide(run, if (leaving) runs[run].start != vertex else runs[run].end != vertex)
+    }
+    candidates.maxWithOrNull(
+        compareBy(
+            { run ->
+              rideable(run) || candidates.none { it != run && far(it) == far(run) && rideable(it) }
+            },
+            { runs[it].rides == 0 || far(it) !in visited },
+            { runs[it].meters }))
+  }
+  val longestLeaving = { vertex: LatLngE7 -> longestFrom(vertex, true, emptySet()) }
   // A vertex the walk already passed through can still have runs waiting on it, and those are
   // reachable only as a detour that comes back. Anything that does not come back would tear the
   // chain in two, so we leave it for a chain of its own.
   val detourFrom = { vertex: LatLngE7 ->
     val walk = ArrayList<Step>()
     var cursor = vertex
-    var next = longestAt(vertex)
+    var next = longestLeaving(vertex)
     while (next != null) {
       val attach = next
       hung[attach] = true
       val reversed = runs[attach].start != cursor
       walk.add(Step(attach, reversed))
       cursor = if (reversed) runs[attach].start else runs[attach].end
-      next = if (cursor == vertex) null else longestAt(cursor)
+      next = if (cursor == vertex) null else longestLeaving(cursor)
     }
     if (walk.isNotEmpty() && cursor == vertex) {
       walk
@@ -303,23 +371,27 @@ private fun orientPaths(
     }
 
     hung[seed] = true
+    val seedReversed = !canRide(seed, false)
     val steps = ArrayList<Step>()
-    steps.add(Step(seed, false))
-    var start = runs[seed].start
-    var end = runs[seed].end
+    steps.add(Step(seed, seedReversed))
+    var start = if (seedReversed) runs[seed].end else runs[seed].start
+    var end = if (seedReversed) runs[seed].start else runs[seed].end
+    val visited = hashSetOf(start, end)
     while (true) {
-      val next = longestAt(end) ?: break
+      val next = longestFrom(end, true, visited) ?: break
       hung[next] = true
       val reversed = runs[next].start != end
       steps.add(Step(next, reversed))
       end = if (reversed) runs[next].start else runs[next].end
+      visited.add(end)
     }
     while (true) {
-      val next = longestAt(start) ?: break
+      val next = longestFrom(start, false, visited) ?: break
       hung[next] = true
       val reversed = runs[next].end != start
       steps.add(0, Step(next, reversed))
       start = if (reversed) runs[next].end else runs[next].start
+      visited.add(start)
     }
 
     var at = 0
@@ -339,28 +411,37 @@ private fun orientPaths(
     }
 
     val ids = ArrayList<Long>()
+    val vertices = HashSet<LatLngE7>()
     var meters = 0.0
     for (step in steps) {
       meters += runs[step.run].meters
+      vertices.add(runs[step.run].start)
+      vertices.add(runs[step.run].end)
       if (step.reversed) {
         runs[step.run].ids.reversed().forEach { ids.add(it.xor(1L)) }
       } else {
         ids.addAll(runs[step.run].ids)
       }
     }
-    chains.add(Chain(ids, meters))
+    chains.add(
+        Chain(ids, meters, start, end, vertices, steps.all { runs[it.run].oneWay }))
   }
 
   chains.sortByDescending { it.meters }
+  val line = chains[0]
+  val (alternates, others) =
+      chains.drop(1).partition {
+        it.oneWay && it.start in line.vertices && it.end in line.vertices
+      }
   val ids = LongArray(ordered.size)
   var at = 0
-  for (chain in chains) {
+  for (chain in listOf(line) + others + alternates) {
     for (id in chain.ids) {
       ids[at] = id
       at += 1
     }
   }
-  return OrientedPaths(ids, chains.size == 1)
+  return OrientedPaths(ids, ordered.size - alternates.sumOf { it.ids.size }, others.isEmpty())
 }
 
 private fun pathsToPolyline(

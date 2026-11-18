@@ -5,6 +5,7 @@ import de.westnordost.osmapi.OsmConnection
 import de.westnordost.osmapi.map.MapDataApi
 import de.westnordost.osmapi.map.data.Element
 import org.trailcatalog.importers.pbf.LatLngE7
+import org.trailcatalog.importers.pbf.getMemberDirection
 import org.trailcatalog.importers.pbf.memberFunction
 import org.trailcatalog.importers.pbf.toIntE7
 import org.trailcatalog.proto.RelationGeometry
@@ -27,14 +28,16 @@ private fun fetchRelation(id: Long, map: MapDataApi): RelationGeometry {
   val relation = RelationGeometry.newBuilder().setRelationId(id)
   val source = map.getRelation(id)
   for (member in source.members) {
-    val function = memberFunction(ByteString.copyFromUtf8(member.role ?: "")) ?: continue
+    val role = ByteString.copyFromUtf8(member.role ?: "")
+    val function = memberFunction(role) ?: continue
     relation.addMembers(
       RelationMember.newBuilder()
         .setFunction(function)
         .also {
           when (member.type) {
             Element.Type.NODE -> it.setNodeId(member.ref)
-            Element.Type.WAY -> it.setWay(fetchWay(member.ref, map))
+            Element.Type.WAY ->
+              it.setDirection(getMemberDirection(role)).setWay(fetchWay(member.ref, map))
             Element.Type.RELATION -> it.setRelation(fetchRelation(member.ref, map))
           }
         })

@@ -12,6 +12,10 @@ import org.trailcatalog.importers.pipeline.PTransformer
 import org.trailcatalog.importers.pipeline.collections.Emitter
 import org.trailcatalog.models.AREA_RELATION_CATEGORIES
 import org.trailcatalog.models.RelationCategory
+import org.trailcatalog.proto.RelationMemberDirection
+import org.trailcatalog.proto.RelationMemberDirection.BACKWARD
+import org.trailcatalog.proto.RelationMemberDirection.BIDIRECTIONAL
+import org.trailcatalog.proto.RelationMemberDirection.FORWARD
 import org.trailcatalog.proto.RelationMemberFunction
 import org.trailcatalog.proto.RelationMemberFunction.INNER
 import org.trailcatalog.proto.RelationMemberFunction.OUTER
@@ -208,6 +212,14 @@ fun memberFunction(role: ByteString): RelationMemberFunction? {
   }
 }
 
+fun getMemberDirection(role: ByteString): RelationMemberDirection {
+  return when (role) {
+    BACKWARD_BS -> BACKWARD
+    FORWARD_BS -> FORWARD
+    else -> BIDIRECTIONAL
+  }
+}
+
 fun relationToSkeleton(relation: Osmformat.Relation, stringTable: StringTable): RelationSkeleton {
   var memberId = 0L
   val skeleton = RelationSkeleton.newBuilder()
@@ -219,6 +231,8 @@ fun relationToSkeleton(relation: Osmformat.Relation, stringTable: StringTable): 
       // TODO(april): think about this more if we add trailhead information
       // NODE -> skeleton.addMembers(RelationSkeletonMember.newBuilder().setNodeId(memberId))
       NODE -> {}
+      // A child relation runs in whichever direction we sort it, so a role on it can't say which
+      // end comes first.
       RELATION ->
         skeleton.addMembers(
             RelationSkeletonMember.newBuilder()
@@ -228,6 +242,7 @@ fun relationToSkeleton(relation: Osmformat.Relation, stringTable: StringTable): 
         skeleton.addMembers(
             RelationSkeletonMember.newBuilder()
                 .setFunction(function)
+                .setDirection(getMemberDirection(stringTable.getS(relation.getRolesSid(i))))
                 .setWayId(memberId))
       null -> {}
     }

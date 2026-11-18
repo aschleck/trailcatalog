@@ -74,6 +74,7 @@ private fun inflate(
         geometry.addMembers(
             RelationMember.newBuilder()
                 .setFunction(member.function)
+                .setDirection(member.direction)
                 .setWay(WayGeometry.newBuilder().setWayId(member.wayId)))
       else -> throw AssertionError()
     }

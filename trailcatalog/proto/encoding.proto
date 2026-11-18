@@ -17,6 +17,8 @@ message RelationSkeletonMember {
     uint64 relation_id = 3;
     uint64 way_id = 4;
   }
+
+  RelationMemberDirection direction = 5;
 }
 
 message RelationGeometry {
@@ -33,6 +35,8 @@ message RelationMember {
     RelationGeometry relation = 3;
     WayGeometry way = 4;
   }
+
+  RelationMemberDirection direction = 5;
 }
 
 message WayGeometry {
@@ -47,4 +51,11 @@ enum RelationMemberFunction {
   RELATION_MEMBER_FUNCTION_UNKNOWN = 0;
   INNER = 1;
   OUTER = 2;
+}
+
+// Which way a route rides a member way, relative to the order of the way's nodes.
+enum RelationMemberDirection {
+  BIDIRECTIONAL = 0;
+  FORWARD = 1;
+  BACKWARD = 2;
 }

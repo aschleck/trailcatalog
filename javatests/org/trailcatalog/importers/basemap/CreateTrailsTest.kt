@@ -36,6 +36,24 @@ class CreateTrailsTest {
     assertThat(flattened.ids.dropLast(2).map { it / 2 })
         .containsNoneOf(962484855L, 961258419L)
   }
+
+  @Test
+  fun testOneWaySplitsTraceOneSide() {
+    // 2026-11-18: Ithaca Creek Bikeway, which splits onto three pairs of one-way streets on Dawn
+    // Street with each side tagged forward
+    val flattened = flatten(10949463)
+    assertThat(flattened.continuous).isTrue()
+    val pairs =
+        listOf(
+            setOf(1416262647L, 1416262649L),
+            setOf(1422810263L, 1422810262L),
+            setOf(1417183787L, 1417183786L))
+    val alternates = flattened.ids.drop(flattened.tracedCount).map { it / 2 }
+    assertThat(alternates).hasSize(3)
+    for (pair in pairs) {
+      assertThat(alternates.filter { it in pair }).hasSize(1)
+    }
+  }
 }
 
 private fun flatten(id: Long): FlatWays {

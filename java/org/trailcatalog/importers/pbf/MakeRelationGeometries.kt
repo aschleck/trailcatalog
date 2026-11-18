@@ -66,7 +66,11 @@ private fun inflate(
                 .setUpMeters(original.upMeters)
                 .setLengthMeters(original.lengthMeters)
         original.points.forEach { way.addLatLngE7(it.lat).addLatLngE7(it.lng) }
-        geometry.addMembers(RelationMember.newBuilder().setFunction(member.function).setWay(way))
+        geometry.addMembers(
+            RelationMember.newBuilder()
+                .setFunction(member.function)
+                .setDirection(member.direction)
+                .setWay(way))
       }
       else -> throw AssertionError()
     }
