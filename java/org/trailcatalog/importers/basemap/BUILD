@@ -62,6 +62,7 @@ kt_jvm_library(
         "//trailcatalog/proto:encoding_java_proto",
         "@bazel_tools//tools/java/runfiles",
         "@com_google_geometry_s2//:s2",
+        "@maven//:com_fasterxml_jackson_core_jackson_databind",
         "@maven//:mil_nga_tiff",
         "@maven//:org_jetbrains_kotlin_kotlin_stdlib_jdk8",
         "@maven//:org_jetbrains_kotlinx_kotlinx_coroutines_core_jvm",

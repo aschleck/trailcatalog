@@ -50,21 +50,25 @@ class CreateBoundaries
       return
     }
 
-    makeBoundary(relation.id, relation.type, relation.name, relation.names) {
+    makeBoundary(relation.id, relation.type, relation.names, relation.searchNames) {
       try {
         relationGeometryToPolygon(geometries[0])
       } catch (e: NullPointerException) {
         throw RuntimeException(
-            "Error creating the boundary for ${relation.id} - ${relation.name}", e)
+            "Error creating the boundary for ${relation.id} - ${relation.names["name"]}", e)
       }
     }?.let(emitter::emit)
   }
 }
 
-/** Returns the boundary [polygon] builds, or null without building it if [name] is blank. */
+/** Returns the boundary [polygon] builds, or null without building it if [names] has no name. */
 fun makeBoundary(
-    id: Long, type: Int, name: String?, names: List<Name>, polygon: () -> S2Polygon): Boundary? {
-  if (name.isNullOrBlank()) {
+    id: Long,
+    type: Int,
+    names: Map<String, String>,
+    searchNames: List<Name>,
+    polygon: () -> S2Polygon): Boundary? {
+  if ("name" !in names) {
     return null
   }
   val built = polygon()
@@ -73,8 +77,8 @@ fun makeBoundary(
       id,
       type,
       polygonToCell(built).id(),
-      name,
       names,
+      searchNames,
       encoded.toByteArray(),
       earthSteradiansToMeters2(built.area))
 }

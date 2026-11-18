@@ -249,7 +249,7 @@ class FindPointsInBoundaries
         dependants,
     ) { point, emitter ->
       // Only search reads these, and it only finds points with names.
-      if (point.names.isEmpty()) {
+      if (point.searchNames.isEmpty()) {
         return@createPMap
       }
 

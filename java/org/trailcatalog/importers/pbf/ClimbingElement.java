@@ -1,6 +1,7 @@
 package org.trailcatalog.importers.pbf;
 
 import java.util.List;
+import java.util.Map;
 import org.trailcatalog.proto.RelationSkeleton;
 
 // A node, way, or relation that climbing sites take their shape from. Id is the id of the boundary
@@ -11,7 +12,7 @@ import org.trailcatalog.proto.RelationSkeleton;
 public record ClimbingElement(
     long id,
     int type,
-    String name,
-    List<Name> names,
+    Map<String, String> names,
+    List<Name> searchNames,
     LatLngE7 latLng,
     RelationSkeleton members) {}

@@ -15,6 +15,7 @@ kt_jvm_library(
     ],
     deps = [
         "//java/lat/trails/wire",
+        "//java/org/trailcatalog:pg_support",
         "//java/org/trailcatalog/common",
         "//java/org/trailcatalog/flags",
         "@com_google_geometry_s2//:s2",

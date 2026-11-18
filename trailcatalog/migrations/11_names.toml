@@ -1,0 +1,48 @@
+# names holds an element's name tag and its name:* translations, keyed by the tag key, so that every
+# reader labels in the viewer's language the same way. Rows written before the importer filled it
+# get only their bare name, and their translations arrive with the next import.
+
+[[actions]]
+type = "add_column"
+table = "boundaries"
+up = "jsonb_strip_nulls(jsonb_build_object('name', name))"
+
+  [actions.column]
+  name = "names"
+  nullable = false
+  type = "JSONB"
+
+[[actions]]
+type = "add_column"
+table = "points"
+up = "jsonb_strip_nulls(jsonb_build_object('name', name))"
+
+  [actions.column]
+  name = "names"
+  nullable = false
+  type = "JSONB"
+
+[[actions]]
+type = "add_column"
+table = "trails"
+up = "jsonb_strip_nulls(jsonb_build_object('name', name))"
+
+  [actions.column]
+  name = "names"
+  nullable = false
+  type = "JSONB"
+
+[[actions]]
+type = "remove_column"
+table = "boundaries"
+column = "name"
+
+[[actions]]
+type = "remove_column"
+table = "points"
+column = "name"
+
+[[actions]]
+type = "remove_column"
+table = "trails"
+column = "name"

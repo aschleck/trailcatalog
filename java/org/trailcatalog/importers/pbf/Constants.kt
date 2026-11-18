@@ -396,6 +396,21 @@ val NAME_TAG_KEYS =
         "short_name",
     ).map { ByteString.copyFromUtf8(it) }
 
+// The tags we label with: the bare name and the translations of it we keep. We keep a fixed set of
+// translations rather than every one because a prominent place can carry hundreds, like the 262 on
+// the United States.
+val LABEL_KEYS =
+    (listOf("name") +
+        listOf(
+            "ar", "be", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "es", "et", "fa", "fi",
+            "fr", "ga", "he", "hi", "hr", "hu", "hy", "id", "it", "ja", "ka", "kn", "ko", "lt",
+            "lv", "mk", "ml", "mr", "mt", "nb", "ne", "nl", "nn", "no", "pl", "pt", "ro", "ru",
+            "sk", "sl", "sr", "sv", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh", "zh-Hans",
+            "zh-Hant",
+        ).map { "name:$it" })
+        .map { ByteString.copyFromUtf8(it) }
+        .toSet()
+
 val ADMIN_LEVEL_BS = ByteString.copyFromUtf8("admin_level")
 val AERIALWAY_BS = ByteString.copyFromUtf8("aerialway")
 val AEROWAY_BS = ByteString.copyFromUtf8("aeroway")
@@ -416,7 +431,6 @@ val MULTIPOLYGON_BS = ByteString.copyFromUtf8("multipolygon")
 val IATA_BS = ByteString.copyFromUtf8("iata")
 val ICAO_BS = ByteString.copyFromUtf8("icao")
 val NAME_BS = ByteString.copyFromUtf8("name")
-val NAME_EN_BS = ByteString.copyFromUtf8("name:en")
 val NATURAL_BS = ByteString.copyFromUtf8("natural")
 val NATURE_RESERVE_BS = ByteString.copyFromUtf8("nature_reserve")
 val OBSERVATION_BS = ByteString.copyFromUtf8("observation")

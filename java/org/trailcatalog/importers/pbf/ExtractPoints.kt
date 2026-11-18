@@ -22,17 +22,17 @@ fun nodePoint(
   if (category == PointCategory.ANY) {
     return null
   }
-  val names =
+  val searchNames =
       if (category in SEARCHABLE_POINT_LABELS) {
-        tagNames(kvs, stringTable)
+        tagSearchNames(kvs, stringTable)
       } else {
         listOf()
       }
   return Point(
       nodePointId(id),
       category.id,
-      tagName(kvs, stringTable),
-      names,
+      tagNames(kvs, stringTable),
+      searchNames,
       isNotable(kvs, stringTable),
       getNodeRank(category, tagMagnitude(category, kvs, stringTable), latLng),
       latLng)
@@ -80,7 +80,7 @@ fun wayPointCategory(kvs: List<Int>, nodes: LongArray, stringTable: StringTable)
 fun wayParkCategory(kvs: List<Int>, nodes: LongArray, stringTable: StringTable): RelationCategory {
   // makeBoundary drops nameless boundaries too.
   if (!isRing(nodes)
-      || tagName(kvs, stringTable).isNullOrBlank()
+      || "name" !in tagNames(kvs, stringTable)
       || climbingCategory(kvs, stringTable) in CLIMBING_SITE_CATEGORY_NAMES.values) {
     return RelationCategory.ANY
   }
@@ -190,13 +190,21 @@ fun pointCategory(kvs: List<Int>, stringTable: StringTable): PointCategory {
   return category
 }
 
-fun tagName(kvs: List<Int>, stringTable: StringTable): String? {
+/** Returns the element's non-blank tags in [LABEL_KEYS], by key. */
+fun tagNames(kvs: List<Int>, stringTable: StringTable): Map<String, String> {
+  // Most elements have no name, so we only allocate once one turns up.
+  var names: HashMap<String, String>? = null
   for (i in 0 until kvs.size step 2) {
-    if (stringTable.getS(kvs[i]) == NAME_BS) {
-      return stringTable.getS(kvs[i + 1]).toStringUtf8()
+    val key = stringTable.getS(kvs[i])
+    if (key in LABEL_KEYS) {
+      val value = stringTable.getS(kvs[i + 1]).toStringUtf8()
+      if (value.isNotBlank()) {
+        names = names ?: HashMap()
+        names[key.toStringUtf8()] = value
+      }
     }
   }
-  return null
+  return names ?: mapOf()
 }
 
 // Only the element's own links count, because brand:wikidata names a chain and every one of its
@@ -211,7 +219,7 @@ fun isNotable(kvs: List<Int>, stringTable: StringTable): Boolean {
   return false
 }
 
-fun tagNames(kvs: List<Int>, stringTable: StringTable): List<Name> {
+fun tagSearchNames(kvs: List<Int>, stringTable: StringTable): List<Name> {
   val names = NameCollector()
   for (i in 0 until kvs.size step 2) {
     names.add(stringTable.getS(kvs[i]), stringTable.getS(kvs[i + 1]))

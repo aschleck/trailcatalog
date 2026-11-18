@@ -195,7 +195,7 @@ private fun boundaryOf(
       Relation(
           1,
           BOUNDARY_ADMINISTRATIVE_10.id,
-          "北石ケ町",
+          mapOf("name" to "北石ケ町"),
           listOf(),
           /* notable= */ false,
           RelationSkeleton.getDefaultInstance())

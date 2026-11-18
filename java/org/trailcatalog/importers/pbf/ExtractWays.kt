@@ -39,10 +39,10 @@ private fun getWay(way: Osmformat.Way, stringTable: StringTable): WaySkeleton {
       way.id,
       category.id,
       wayTraits(way, category, stringTable),
-      tagName(kvs, stringTable) ?: "",
       refs,
       pointCategory.id,
-      if (pointCategory == PointCategory.ANY) listOf() else tagNames(kvs, stringTable),
+      if (pointCategory == PointCategory.ANY) mapOf() else tagNames(kvs, stringTable),
+      if (pointCategory == PointCategory.ANY) listOf() else tagSearchNames(kvs, stringTable),
       pointCategory != PointCategory.ANY && isNotable(kvs, stringTable),
       park.id)
 }

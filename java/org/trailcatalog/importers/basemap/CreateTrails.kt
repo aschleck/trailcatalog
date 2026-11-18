@@ -31,7 +31,7 @@ class CreateTrails
 
     val relation = relations[0]
     // If no one bothered to give this a name, it's probably not worth being shown
-    if (relation.name.isNullOrBlank()) {
+    if ("name" !in relation.names) {
       return
     }
     if (!RelationCategory.TRAIL.isParentOf(relation.type)) {
@@ -79,8 +79,8 @@ class CreateTrails
         Trail(
             relation.id,
             relation.type,
-            relation.name,
             relation.names,
+            relation.searchNames,
             orderedArray,
             polyline,
             downMeters,

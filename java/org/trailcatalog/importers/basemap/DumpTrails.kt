@@ -22,8 +22,8 @@ class DumpTrails(private val epoch: Int, private val hikari: HikariDataSource)
             val marker = LatLngE7.fromS2Point(trail.polyline.interpolate(0.5))
             val lengthMeters = if (trail.validGeometry) trail.lengthMeters else -1
 
-            // id,epoch,type,cell,name,path_ids,bound_degrees_e7,marker_degrees_e7,
-            // elevation_down_meters,elevation_up_meters,length_meters,source_relation
+            // id,epoch,type,cell,path_ids,bound_degrees_e7,marker_degrees_e7,elevation_down_meters,
+            // elevation_up_meters,length_meters,source_relation,names
             csv.append(trail.relationId)
             csv.append(",")
             csv.append(epoch)
@@ -31,8 +31,6 @@ class DumpTrails(private val epoch: Int, private val hikari: HikariDataSource)
             csv.append(trail.type)
             csv.append(",")
             csv.append(cell)
-            csv.append(",")
-            csv.append(StringEscapeUtils.escapeCsv(trail.name))
             csv.append(",")
             val paths = ByteBuffer.allocate(8 * trail.paths.size).order(ByteOrder.LITTLE_ENDIAN)
             val asLongs = paths.asLongBuffer()
@@ -62,6 +60,8 @@ class DumpTrails(private val epoch: Int, private val hikari: HikariDataSource)
             csv.append(lengthMeters)
             csv.append(",")
             csv.append(trail.relationId)
+            csv.append(",")
+            csv.append(StringEscapeUtils.escapeCsv(JSON.writeValueAsString(trail.names)))
             csv.append("\n")
           }
       copyStreamToPg("trails", stream, hikari)

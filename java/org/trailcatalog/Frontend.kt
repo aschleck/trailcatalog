@@ -29,7 +29,7 @@ import java.util.Base64
 import java.util.Stack
 import kotlin.math.pow
 
-private val connectionSource = createConnectionSource()
+private val connectionSource = createConnectionSource(schema = TRAILCATALOG_SCHEMA)
 private val epochTracker = EpochTracker(connectionSource)
 private val startTime = Instant.now().getEpochSecond() % 10000 // make it shorter
 
@@ -112,7 +112,7 @@ private fun fetchData(ctx: Context) {
               "SELECT "
                   + "b.id, "
                   + "bi.readable_id, "
-                  + "b.name, "
+                  + "b.names->>'name', "
                   + "b.type, "
                   + "b.s2_polygon "
                   + "FROM boundaries b "
@@ -141,7 +141,7 @@ private fun fetchData(ctx: Context) {
               "SELECT "
                   + "b.id, "
                   + "pi.readable_id, "
-                  + "b.name, "
+                  + "b.names->>'name', "
                   + "b.type "
                   + "FROM boundaries_in_boundaries bib "
                   + "JOIN boundary_identifiers bi "
@@ -167,7 +167,7 @@ private fun fetchData(ctx: Context) {
               "SELECT "
                   + "b.id, "
                   + "bi.readable_id, "
-                  + "b.name, "
+                  + "b.names->>'name', "
                   + "b.type "
                   + "FROM trails_in_boundaries tib "
                   + "JOIN trail_identifiers ti ON tib.trail_id = ti.numeric_id AND tib.epoch = ti.epoch "
@@ -232,7 +232,7 @@ private fun fetchData(ctx: Context) {
               "SELECT "
                   + "t.id, "
                   + "ti.readable_id, "
-                  + "t.name, "
+                  + "t.names->>'name', "
                   + "t.type, "
                   + "t.path_ids, "
                   + "t.bound_degrees_e7, "
@@ -292,7 +292,7 @@ private fun fetchData(ctx: Context) {
               "SELECT "
                   + "t.id, "
                   + "ti.readable_id, "
-                  + "t.name, "
+                  + "t.names->>'name', "
                   + "t.type, "
                   + "t.elevation_down_meters, "
                   + "t.elevation_up_meters, "
@@ -392,7 +392,7 @@ private fun executeSearchBoundaries(rawQuery: String, limit: Int): Map<String, A
         """
         SELECT sr.id, sr.name, sr.type, ARRAY_REMOVE(ARRAY_AGG(bib.parent_id), NULL)
         FROM (
-          SELECT b.id, b.name, b.type, nm.score - $BOUNDARY_AREA_BONUS AS score
+          SELECT b.id, b.names->>'name' AS name, b.type, nm.score - $BOUNDARY_AREA_BONUS AS score
           FROM (${bestNames("boundary_names", 0.8)}) nm
           JOIN boundaries b ON b.id = nm.id AND b.epoch = ? AND NOT b.type = ANY(?)
           ORDER BY score
@@ -453,7 +453,7 @@ private fun executeSearchTrails(rawQuery: String, limit: Int): Map<String, Any> 
           SELECT
             t.id,
             ti.readable_id,
-            t.name,
+            t.names->>'name' AS name,
             t.bound_degrees_e7,
             t.marker_degrees_e7,
             t.elevation_down_meters,
@@ -505,7 +505,7 @@ private fun fetchBoundaries(requiredBoundaries: HashSet<Long>): Map<String, Any>
         "SELECT "
             + "b.id, "
             + "bi.readable_id, "
-            + "b.name, "
+            + "b.names->>'name', "
             + "b.type "
             + "FROM boundaries b "
             + "JOIN boundary_identifiers bi ON b.id = bi.numeric_id AND b.epoch = bi.epoch "
@@ -713,7 +713,7 @@ private fun fetchFine(ctx: Context) {
   val points = ArrayList<WirePoint>()
   connectionSource.connection.use {
     val results = it.prepareStatement(
-        "SELECT p.id, p.type, p.name, p.marker_degrees_e7 "
+        "SELECT p.id, p.type, p.names->>'name', p.marker_degrees_e7 "
             + "FROM points p "
             + "WHERE p.cell BETWEEN ? AND ? "
             + "AND p.epoch = ? "
@@ -843,7 +843,7 @@ private fun fetchTrails(cell: S2CellId, bottom: Int): List<WireTrail> {
 
 // The columns readWireTrail reads, in order.
 private const val WIRE_TRAIL_COLUMNS =
-    "t.id, t.name, t.type, t.path_ids, t.marker_degrees_e7, " +
+    "t.id, t.names->>'name', t.type, t.path_ids, t.marker_degrees_e7, " +
         "t.elevation_down_meters, t.elevation_up_meters, t.length_meters"
 
 private fun readWireTrail(results: ResultSet): WireTrail {

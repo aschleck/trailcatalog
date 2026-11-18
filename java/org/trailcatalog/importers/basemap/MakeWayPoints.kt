@@ -43,9 +43,9 @@ class MakeWayPoints : PTransformer<PEntry<Long, Way>, Point>(TypeToken.of(Point:
         Point(
             wayPointId(way.id),
             point.type,
-            point.name.ifEmpty { null },
+            point.names,
             // See PARK_POINT_CATEGORIES
-            if (PointCategory.PARK.isParentOf(point.type)) listOf() else point.names,
+            if (PointCategory.PARK.isParentOf(point.type)) listOf() else point.searchNames,
             point.notable,
             rank,
             at))

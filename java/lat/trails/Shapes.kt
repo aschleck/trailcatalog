@@ -27,7 +27,8 @@ fun getShape(request: GetShapeRequest, connection: Connection, epoch: Int): GetS
 
 private fun getBoundaryShape(id: Long, connection: Connection, epoch: Int): GetShapeResponse {
   return connection
-      .prepareStatement("SELECT name, type, s2_polygon FROM boundaries WHERE id = ? AND epoch = ?")
+      .prepareStatement(
+          "SELECT names->>'name', type, s2_polygon FROM boundaries WHERE id = ? AND epoch = ?")
       .apply {
         setLong(1, id)
         setInt(2, epoch)
@@ -56,7 +57,7 @@ private fun getBoundaryShape(id: Long, connection: Connection, epoch: Int): GetS
 private fun getPointShape(id: Long, connection: Connection, epoch: Int): GetShapeResponse {
   return connection
       .prepareStatement(
-          "SELECT name, type, marker_degrees_e7 FROM points WHERE id = ? AND epoch = ?")
+          "SELECT names->>'name', type, marker_degrees_e7 FROM points WHERE id = ? AND epoch = ?")
       .apply {
         setLong(1, id)
         setInt(2, epoch)
@@ -91,7 +92,7 @@ private fun getTrailShape(id: Long, connection: Connection, epoch: Int): GetShap
       connection
           .prepareStatement(
               """
-              SELECT name, type, path_ids, bound_degrees_e7
+              SELECT names->>'name', type, path_ids, bound_degrees_e7
               FROM trails
               WHERE id = ? AND epoch = ?
               """)

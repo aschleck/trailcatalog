@@ -38,7 +38,7 @@ class CreateRelationPoints
     val category = POINT_CATEGORIES[relation.type] ?: return
     val park = PointCategory.PARK.isParentOf(category)
     // makeBoundary drops the nameless ones
-    if (park && relation.name.isBlank()) {
+    if (park && "name" !in relation.names) {
       return
     }
 
@@ -51,9 +51,9 @@ class CreateRelationPoints
         Point(
             relationPointId(relation.id),
             category.id,
-            relation.name.ifEmpty { null },
+            relation.names,
             // See PARK_POINT_CATEGORIES
-            if (park) listOf() else relation.names,
+            if (park) listOf() else relation.searchNames,
             relation.notable,
             getAreaRank(polygon, at),
             LatLngE7.fromS2Point(at)))

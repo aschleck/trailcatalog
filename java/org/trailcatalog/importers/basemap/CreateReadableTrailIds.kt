@@ -19,7 +19,7 @@ class CreateReadableTrailIds :
 
       val trail = value.first[0]
       val parts =
-          getRegionPrefix(value.second, trail.type) + getReadableName(trail.names, trail.name)
+          getRegionPrefix(value.second, trail.type) + getReadableName(trail.names)
       emitter.emit(parts.joinToString("/") { toReadableId(it) }, input.key)
     }
   }

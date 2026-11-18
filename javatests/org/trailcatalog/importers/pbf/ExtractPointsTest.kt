@@ -62,8 +62,9 @@ class ExtractPointsTest {
             "name:en" to "Yarigatake Sanso",
             "name:ja" to "槍ヶ岳山荘",
             "name:etymology" to "the peak")!!
-    assertThat(point.name).isEqualTo("槍ヶ岳山荘")
     assertThat(point.names)
+        .containsExactly("name", "槍ヶ岳山荘", "name:en", "Yarigatake Sanso", "name:ja", "槍ヶ岳山荘")
+    assertThat(point.searchNames)
         .containsExactly(Name(null, "槍ヶ岳山荘"), Name("en", "Yarigatake Sanso"))
   }
 
@@ -71,7 +72,8 @@ class ExtractPointsTest {
   fun testAirportCodesAreNames() {
     val point = extract("aeroway" to "aerodrome", "name" to "Bellingham", "iata" to "BLI")!!
     assertThat(point.type).isEqualTo(PointCategory.ACCESS_TRANSIT_AIRPORT.id)
-    assertThat(point.names).containsExactly(Name(null, "Bellingham"), Name(null, "BLI"))
+    assertThat(point.names).containsExactly("name", "Bellingham")
+    assertThat(point.searchNames).containsExactly(Name(null, "Bellingham"), Name(null, "BLI"))
   }
 
   @Test
@@ -92,7 +94,7 @@ class ExtractPointsTest {
             LatLngE7(1_0000000, 0))
 
     assertThat(point.id).isEqualTo(15L)
-    assertThat(point.name).isEqualTo("Camp")
+    assertThat(point.names).containsExactly("name", "Camp")
     assertThat(point.latLng.lat.toDouble()).isWithin(1000.0).of(5000000.0)
     assertThat(point.latLng.lng.toDouble()).isWithin(1000.0).of(5000000.0)
     assertThat(point.rank).isNull()
@@ -193,8 +195,8 @@ class ExtractPointsTest {
             LatLngE7(47_6100000, -122_3100000),
             LatLngE7(47_6000000, -122_3100000))
 
-    assertThat(point.name).isEqualTo("Green Lake Park")
-    assertThat(point.names).isEmpty()
+    assertThat(point.names).containsExactly("name", "Green Lake Park")
+    assertThat(point.searchNames).isEmpty()
     assertThat(point.rank).isEqualTo(12)
   }
 
@@ -247,10 +249,10 @@ class ExtractPointsTest {
   }
 
   @Test
-  fun testOtherCategoryKeepsOnlyItsName() {
+  fun testOtherCategoryIsLabeledButUnsearched() {
     val point = extract("highway" to "bus_stop", "name" to "Main St", "name:es" to "Calle Main")!!
-    assertThat(point.name).isEqualTo("Main St")
-    assertThat(point.names).isEmpty()
+    assertThat(point.names).containsExactly("name", "Main St", "name:es", "Calle Main")
+    assertThat(point.searchNames).isEmpty()
   }
 }
 
@@ -301,9 +303,9 @@ private fun makeWayPoint(category: PointCategory, name: String, vararg corners: 
           7,
           0,
           /* traits= */ 0,
-          name,
           (nodes.map { it.id } + nodes[0].id).toLongArray(),
           category.id,
+          mapOf("name" to name),
           listOf(Name(null, name)),
           /* notable= */ false,
           /* boundaryType= */ RelationCategory.ANY.id)

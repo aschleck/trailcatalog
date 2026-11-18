@@ -20,7 +20,7 @@ class CreateReadableBoundaryIds :
       val boundary = value.first[0]
       val parts =
           getRegionPrefix(value.second, boundary.type) +
-              getReadableName(boundary.names, boundary.name)
+              getReadableName(boundary.names)
       emitter.emit(parts.joinToString("/") { toReadableId(it) }, input.key)
     }
   }

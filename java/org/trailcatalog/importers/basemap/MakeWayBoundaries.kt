@@ -19,7 +19,7 @@ class MakeWayBoundaries
       return
     }
 
-    makeBoundary(wayBoundaryId(way.id), point.boundaryType, point.name, point.names) {
+    makeBoundary(wayBoundaryId(way.id), point.boundaryType, point.names, point.searchNames) {
       closedWayToPolygon(way)
     }?.let(emitter::emit)
   }

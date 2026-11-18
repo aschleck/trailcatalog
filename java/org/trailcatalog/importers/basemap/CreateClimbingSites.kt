@@ -129,7 +129,7 @@ private fun createSite(element: ClimbingElement, vertices: List<LatLngE7>): Boun
     return null
   }
 
-  return makeBoundary(element.id, element.type, element.name, element.names) {
+  return makeBoundary(element.id, element.type, element.names, element.searchNames) {
     // The hull of a circle around every vertex is the hull of the vertices grown by the radius.
     val hull = S2ConvexHullQuery()
     for (vertex in vertices) {

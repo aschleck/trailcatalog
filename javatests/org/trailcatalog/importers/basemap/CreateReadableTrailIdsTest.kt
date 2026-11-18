@@ -8,7 +8,6 @@ import com.google.common.geometry.S2Polyline
 import com.google.common.truth.Truth.assertThat
 import java.io.ByteArrayOutputStream
 import org.junit.Test
-import org.trailcatalog.importers.pbf.Name
 import org.trailcatalog.importers.pipeline.collections.Emitter2
 import org.trailcatalog.importers.pipeline.collections.PEntry
 import org.trailcatalog.models.RelationCategory.BOUNDARY_ADMINISTRATIVE_2
@@ -38,7 +37,7 @@ internal fun trailThrough(vararg points: S2LatLng): Trail {
   return Trail(
       1,
       TRAIL.id,
-      "Col",
+      mapOf("name" to "Col"),
       listOf(),
       longArrayOf(),
       S2Polyline(points.map { it.toPoint() }),
@@ -56,13 +55,14 @@ internal fun boundary(
     lowLng: Double,
     highLat: Double,
     highLng: Double,
-    names: List<Name> = listOf()): Boundary {
+    english: String? = null): Boundary {
   val rect =
       S2LatLngRect.fromPointPair(
           S2LatLng.fromDegrees(lowLat, lowLng), S2LatLng.fromDegrees(highLat, highLng))
   val polygon = S2Polygon(S2Loop((0 until 4).map { rect.getVertex(it).toPoint() }))
   val encoded = ByteArrayOutputStream().also { polygon.encode(it) }
-  return Boundary(id, type, 0, name, names, encoded.toByteArray(), 0.0)
+  val names = mapOf("name" to name) + (english?.let { mapOf("name:en" to it) } ?: mapOf())
+  return Boundary(id, type, 0, names, listOf(), encoded.toByteArray(), 0.0)
 }
 
 private fun readableIdOf(trail: Trail, boundaries: List<Boundary>): String {

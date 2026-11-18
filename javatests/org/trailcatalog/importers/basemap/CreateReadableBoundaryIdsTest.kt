@@ -2,7 +2,6 @@ package org.trailcatalog.importers.basemap
 
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
-import org.trailcatalog.importers.pbf.Name
 import org.trailcatalog.importers.pipeline.collections.Emitter2
 import org.trailcatalog.importers.pipeline.collections.PEntry
 import org.trailcatalog.models.RelationCategory.BOUNDARY_ADMINISTRATIVE_2
@@ -91,7 +90,7 @@ class CreateReadableBoundaryIdsTest {
             5.9,
             47.8,
             10.5,
-            names = listOf(Name("en", "Switzerland"), Name(null, "Schweiz/Suisse/Svizzera/Svizra")))
+            english = "Switzerland")
     val bern =
         boundary(
             1686344,
@@ -101,7 +100,7 @@ class CreateReadableBoundaryIdsTest {
             6.8,
             47.4,
             8.5,
-            names = listOf(Name(null, "Bern"), Name(null, "Bern/Berne")))
+            english = "Bern")
     val hohgant =
         boundary(17405555, BOUNDARY_PROTECTED_AREA_2.id, "Hohgant", 46.7, 7.8, 46.8, 7.9)
     assertThat(readableIdOf(hohgant, listOf(schweiz, bern))).isEqualTo("switzerland/bern/hohgant")

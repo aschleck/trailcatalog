@@ -9,7 +9,24 @@ import org.trailcatalog.common.EncodedOutputStream
 import org.trailcatalog.models.SourceType
 import org.trailcatalog.proto.RelationSkeleton
 
-fun readNames(from: EncodedInputStream): List<Name> {
+fun readNames(from: EncodedInputStream): Map<String, String> {
+  val count = from.readVarInt()
+  val names = HashMap<String, String>(count)
+  repeat(count) {
+    names[readString(from)] = readString(from)
+  }
+  return names
+}
+
+fun writeNames(names: Map<String, String>, to: EncodedOutputStream) {
+  to.writeVarInt(names.size)
+  for ((key, value) in names) {
+    writeString(key, to)
+    writeString(value, to)
+  }
+}
+
+fun readSearchNames(from: EncodedInputStream): List<Name> {
   val count = from.readVarInt()
   val names = ArrayList<Name>(count)
   repeat(count) {
@@ -19,7 +36,7 @@ fun readNames(from: EncodedInputStream): List<Name> {
   return names
 }
 
-fun writeNames(names: List<Name>, to: EncodedOutputStream) {
+fun writeSearchNames(names: List<Name>, to: EncodedOutputStream) {
   to.writeVarInt(names.size)
   for (name in names) {
     val language = name.language
@@ -84,10 +101,8 @@ fun registerPbfSerializers() {
     override fun read(from: EncodedInputStream): Point {
       val id = from.readVarLong()
       val type = from.readVarInt()
-      val name = ByteArray(from.readVarInt()).also {
-        from.read(it)
-      }.decodeToString()
       val names = readNames(from)
+      val searchNames = readSearchNames(from)
       val notable = from.readBoolean()
       val rank = if (from.readBoolean()) from.readVarInt() else null
       val lat = from.readInt()
@@ -95,8 +110,8 @@ fun registerPbfSerializers() {
       return Point(
           id,
           type,
-          if (name.length == 0) null else name,
           names,
+          searchNames,
           notable,
           rank,
           LatLngE7(lat, lng))
@@ -105,11 +120,8 @@ fun registerPbfSerializers() {
     override fun write(v: Point, to: EncodedOutputStream) {
       to.writeVarLong(v.id)
       to.writeVarInt(v.type)
-      (v.name ?: "").encodeToByteArray().let {
-        to.writeVarInt(it.size)
-        to.write(it)
-      }
       writeNames(v.names, to)
+      writeSearchNames(v.searchNames, to)
       to.writeBoolean(v.notable)
       to.writeBoolean(v.rank != null)
       v.rank?.let { to.writeVarInt(it) }
@@ -123,22 +135,18 @@ fun registerPbfSerializers() {
     override fun read(from: EncodedInputStream): Relation {
       val id = from.readVarLong()
       val type = from.readVarInt()
-      val nameLength = from.readVarInt()
-      val nameBytes = ByteArray(nameLength)
-      from.read(nameBytes)
       val names = readNames(from)
+      val searchNames = readSearchNames(from)
       val notable = from.readBoolean()
       val skeleton = RelationSkeleton.parseDelimitedFrom(from)
-      return Relation(id, type, nameBytes.decodeToString(), names, notable, skeleton)
+      return Relation(id, type, names, searchNames, notable, skeleton)
     }
 
     override fun write(v: Relation, to: EncodedOutputStream) {
       to.writeVarLong(v.id)
       to.writeVarInt(v.type)
-      val bytes = v.name.encodeToByteArray()
-      to.writeVarInt(bytes.size)
-      to.write(bytes)
       writeNames(v.names, to)
+      writeSearchNames(v.searchNames, to)
       to.writeBoolean(v.notable)
       v.skeleton.writeDelimitedTo(to)
     }
@@ -150,18 +158,18 @@ fun registerPbfSerializers() {
     override fun read(from: EncodedInputStream): ClimbingElement {
       val id = from.readVarLong()
       val type = from.readVarInt()
-      val name = readString(from)
       val names = readNames(from)
+      val searchNames = readSearchNames(from)
       val latLng = if (from.readBoolean()) LatLngE7(from.readInt(), from.readInt()) else null
       val members = RelationSkeleton.parseDelimitedFrom(from)
-      return ClimbingElement(id, type, name, names, latLng, members)
+      return ClimbingElement(id, type, names, searchNames, latLng, members)
     }
 
     override fun write(v: ClimbingElement, to: EncodedOutputStream) {
       to.writeVarLong(v.id)
       to.writeVarInt(v.type)
-      writeString(v.name, to)
       writeNames(v.names, to)
+      writeSearchNames(v.searchNames, to)
       val latLng = v.latLng
       to.writeBoolean(latLng != null)
       if (latLng != null) {
@@ -235,8 +243,8 @@ fun registerPbfSerializers() {
           if (from.readBoolean()) {
             WayPoint(
                 from.readVarInt(),
-                readString(from),
                 readNames(from),
+                readSearchNames(from),
                 from.readBoolean(),
                 from.readVarInt())
           } else {
@@ -262,8 +270,8 @@ fun registerPbfSerializers() {
       to.writeBoolean(point != null)
       if (point != null) {
         to.writeVarInt(point.type)
-        writeString(point.name, to)
         writeNames(point.names, to)
+        writeSearchNames(point.searchNames, to)
         to.writeBoolean(point.notable)
         to.writeVarInt(point.boundaryType)
       }
@@ -276,24 +284,22 @@ fun registerPbfSerializers() {
       val id = from.readVarLong()
       val type = from.readVarInt()
       val traits = from.readVarInt()
-      val nameLength = from.readVarInt()
-      val nameBytes = ByteArray(nameLength)
-      from.read(nameBytes)
       val nodesLength = from.readVarInt()
       val nodes = LongArray(nodesLength)
       (0 until nodesLength).forEach { nodes[it] = from.readVarLong() }
       val pointType = from.readVarInt()
       val names = readNames(from)
+      val searchNames = readSearchNames(from)
       val notable = from.readBoolean()
       val boundaryType = from.readVarInt()
       return WaySkeleton(
           id,
           type,
           traits,
-          nameBytes.decodeToString(),
           nodes,
           pointType,
           names,
+          searchNames,
           notable,
           boundaryType)
     }
@@ -302,13 +308,11 @@ fun registerPbfSerializers() {
       to.writeVarLong(v.id)
       to.writeVarInt(v.type)
       to.writeVarInt(v.traits)
-      val bytes = v.name.encodeToByteArray()
-      to.writeVarInt(bytes.size)
-      to.write(bytes)
       to.writeVarInt(v.nodes.size)
       v.nodes.forEach { to.writeVarLong(it) }
       to.writeVarInt(v.pointType)
       writeNames(v.names, to)
+      writeSearchNames(v.searchNames, to)
       to.writeBoolean(v.notable)
       to.writeVarInt(v.boundaryType)
     }

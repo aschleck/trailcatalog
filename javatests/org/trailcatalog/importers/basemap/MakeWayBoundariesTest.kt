@@ -21,8 +21,8 @@ class MakeWayBoundariesTest {
     val boundary = boundaries.single()
     assertThat(boundary.id).isEqualTo(WAY_BOUNDARY_ID_OFFSET + 7)
     assertThat(boundary.type).isEqualTo(RelationCategory.BOUNDARY_NATURE_RESERVE.id)
-    assertThat(boundary.name).isEqualTo("Railroad Trail")
-    assertThat(boundary.names).containsExactly(Name(null, "Railroad Trail"))
+    assertThat(boundary.names).containsExactly("name", "Railroad Trail")
+    assertThat(boundary.searchNames).containsExactly(Name(null, "Railroad Trail"))
     // 0.01 degrees of latitude is 1112 m and 0.01 of longitude 750 m at 47.6 degrees.
     assertThat(boundary.areaMeters2).isWithin(10_000.0).of(1112.0 * 750.0)
   }
@@ -60,7 +60,7 @@ private fun make(
   val point =
       WayPoint(
           PointCategory.PARK_NATURE_RESERVE.id,
-          "Railroad Trail",
+          mapOf("name" to "Railroad Trail"),
           listOf(Name(null, "Railroad Trail")),
           /* notable= */ false,
           boundaryType.id)

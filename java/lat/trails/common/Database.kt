@@ -3,6 +3,7 @@ package lat.trails.common
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import lat.trails.wire.TRAILS_LAT_SCHEMA
+import org.trailcatalog.TRAILCATALOG_SCHEMA
 import org.trailcatalog.flags.FlagSpec
 import org.trailcatalog.flags.createFlag
 
@@ -17,8 +18,6 @@ private val trailcatalogDatabaseUsernamePassword = createFlag("unset")
 
 @FlagSpec("trailcatalog_database_url")
 private val trailcatalogDatabaseUrl = createFlag("unset")
-
-const val TRAILCATALOG_SCHEMA = "migration_10_point_rank"
 
 fun createBaseConnection(): HikariDataSource {
   return HikariDataSource(HikariConfig().apply {

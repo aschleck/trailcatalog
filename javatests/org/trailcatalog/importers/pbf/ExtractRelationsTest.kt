@@ -9,13 +9,12 @@ import org.trailcatalog.models.RelationCategory
 class ExtractRelationsTest {
 
   @Test
-  fun testKeepsEveryLanguage() {
+  fun testSearchKeepsEveryLanguage() {
     val relation =
         relationWithTags(
             "name" to "Москва", "name:en" to "Moscow", "name:be-tarask" to "Масква")
 
-    assertThat(relation.name).isEqualTo("Москва")
-    assertThat(relation.names)
+    assertThat(relation.searchNames)
         .containsExactly(
             Name(null, "Москва"), Name("en", "Moscow"), Name("be-tarask", "Масква"))
   }
@@ -28,7 +27,7 @@ class ExtractRelationsTest {
         relationWithTags(
             "name" to "富士山", "name:ja_rm" to "Fuji-san", "name:ja_kana" to "ふじさん")
 
-    assertThat(relation.names)
+    assertThat(relation.searchNames)
         .containsExactly(
             Name(null, "富士山"), Name("ja_rm", "Fuji-san"), Name("ja_kana", "ふじさん"))
   }
@@ -41,7 +40,7 @@ class ExtractRelationsTest {
             "short_name" to "PCT",
             "old_name" to "Pacific Crest Trailway")
 
-    assertThat(relation.names)
+    assertThat(relation.searchNames)
         .containsExactly(
             Name(null, "Pacific Crest Trail"),
             Name(null, "PCT"),
@@ -58,51 +57,46 @@ class ExtractRelationsTest {
             "name:left" to "nothing",
             "old_name:1" to "Mount McKinley")
 
-    assertThat(relation.names).containsExactly(Name(null, "Denali"))
+    assertThat(relation.searchNames).containsExactly(Name(null, "Denali"))
   }
 
-  // The display name has to come from the bare name tag whichever order the tags arrive in, so this
-  // puts short_name first.
+  // Labels come from the bare name and its translations in LABEL_KEYS, never another kind of name or
+  // a language we don't label in.
   @Test
-  fun testDisplayNameIgnoresOtherKinds() {
-    val relation = relationWithTags("short_name" to "PCT", "name" to "Pacific Crest Trail")
-
-    assertThat(relation.name).isEqualTo("Pacific Crest Trail")
-  }
-
-  @Test
-  fun testEnglishNameLeadsThenName() {
+  fun testNamesAreTheLabelTags() {
     val relation =
         relationWithTags(
-            "alt_name" to "Moskva",
-            "official_name:en" to "City of Moscow",
+            "short_name" to "PCT",
             "name" to "Москва",
-            "name:en" to "Moscow")
+            "official_name:en" to "City of Moscow",
+            "name:en" to "Moscow",
+            "name:be-tarask" to "Масква",
+            "name:zh-Hant" to "莫斯科")
 
-    assertThat(relation.names.take(2))
-        .containsExactly(Name("en", "Moscow"), Name(null, "Москва"))
-        .inOrder()
+    assertThat(relation.names)
+        .containsExactly("name", "Москва", "name:en", "Moscow", "name:zh-Hant", "莫斯科")
   }
 
   @Test
-  fun testNameLeadsWithoutAnEnglishName() {
-    val relation = relationWithTags("alt_name" to "Moskva", "name" to "Москва")
+  fun testNamesKeepATranslationEqualToTheName() {
+    val relation = relationWithTags("name:en" to "Moscow", "name" to "Moscow")
 
-    assertThat(relation.names[0]).isEqualTo(Name(null, "Москва"))
+    assertThat(relation.names).containsExactly("name", "Moscow", "name:en", "Moscow")
   }
 
   @Test
   fun testCollapsesRepeatedValueOntoNoLanguage() {
     val relation = relationWithTags("name:en" to "Moscow", "name" to "Moscow")
 
-    assertThat(relation.names).containsExactly(Name(null, "Moscow"))
+    assertThat(relation.searchNames).containsExactly(Name(null, "Moscow"))
   }
 
   @Test
   fun testDropsEmptyValues() {
     val relation = relationWithTags("name" to "Rainier", "alt_name" to "", "name:fr" to " ")
 
-    assertThat(relation.names).containsExactly(Name(null, "Rainier"))
+    assertThat(relation.names).containsExactly("name", "Rainier")
+    assertThat(relation.searchNames).containsExactly(Name(null, "Rainier"))
   }
 
   @Test
@@ -110,7 +104,7 @@ class ExtractRelationsTest {
     val relation =
         relationWithTags("name" to "Sea-Tac", "alt_name" to "Sea-Tac Airport; SEA Airport;")
 
-    assertThat(relation.names)
+    assertThat(relation.searchNames)
         .containsExactly(
             Name(null, "Sea-Tac"), Name(null, "Sea-Tac Airport"), Name(null, "SEA Airport"))
   }
@@ -119,8 +113,8 @@ class ExtractRelationsTest {
   fun testNoNames() {
     val relation = relationWithTags("boundary" to "administrative")
 
-    assertThat(relation.name).isEmpty()
     assertThat(relation.names).isEmpty()
+    assertThat(relation.searchNames).isEmpty()
   }
 
   @Test

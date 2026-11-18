@@ -2277,7 +2277,7 @@ private fun fetchTrailcatalogPoints(
   hikariTrailcatalog.connection.use { connection ->
     connection
       .prepareStatement(
-        "SELECT p.id, p.type, p.name, p.marker_degrees_e7, p.rank "
+        "SELECT p.id, p.type, p.names->>'name', p.marker_degrees_e7, p.rank "
                 + "FROM points p "
                 + "WHERE "
                 + "p.epoch = ? AND "

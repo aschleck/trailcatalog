@@ -32,15 +32,15 @@ class CountSamplesInBoundaries
 
       val boundary = value.first[0]
       val polygon = S2Polygon.decode(ByteArrayInputStream(boundary.s2Polygon))
-      // Readers only need the id, type, name, and the first of names for readable ids, and the
-      // polygon is most of the bytes.
+      // Readers only need the id, type, and names for readable ids, and the polygon is most of the
+      // bytes.
       val stripped =
           Boundary(
               boundary.id,
               boundary.type,
               boundary.cell,
-              boundary.name,
-              boundary.names.take(1),
+              boundary.names,
+              listOf(),
               byteArrayOf(),
               boundary.areaMeters2)
       for ((candidate, sample) in value.second) {

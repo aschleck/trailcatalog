@@ -111,8 +111,8 @@ private fun element(
   return ClimbingElement(
       id,
       type.id,
-      tagName(kvs, stringTable) ?: "",
       tagNames(kvs, stringTable),
+      tagSearchNames(kvs, stringTable),
       latLng,
       members)
 }

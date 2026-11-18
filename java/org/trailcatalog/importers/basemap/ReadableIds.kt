@@ -2,7 +2,6 @@ package org.trailcatalog.importers.basemap
 
 import com.google.common.reflect.TypeToken
 import com.zaxxer.hikari.HikariDataSource
-import org.trailcatalog.importers.pbf.Name
 import org.trailcatalog.importers.pipeline.PMapTransformer
 import org.trailcatalog.importers.pipeline.PSink
 import org.trailcatalog.importers.pipeline.collections.Emitter2
@@ -31,9 +30,10 @@ fun toReadableId(name: String): String {
       .lowercase(Locale.ENGLISH)
 }
 
-// The first name is name:en when it's tagged and name otherwise, see NameCollector#toList.
-fun getReadableName(names: List<Name>, name: String): String {
-  return names.firstOrNull()?.value ?: name
+// English because the site is in English. Every boundary and trail has a name, see makeBoundary and
+// CreateTrails.
+fun getReadableName(names: Map<String, String>): String {
+  return names["name:en"] ?: names.getValue("name")
 }
 
 // The names of the country and state that lead a readable id, so a park reads
@@ -56,7 +56,7 @@ fun getRegionPrefix(containing: List<Boundary>, ownType: Int): List<String> {
 // Disputed territory lies in more than one country, and taking the lowest id keeps a readable id
 // from swapping between imports.
 private fun getRegionName(boundaries: List<Boundary>): String? {
-  return boundaries.minByOrNull { it.id }?.let { getReadableName(it.names, it.name) }
+  return boundaries.minByOrNull { it.id }?.let { getReadableName(it.names) }
 }
 
 class DisambiguateReadableIds :

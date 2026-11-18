@@ -64,8 +64,8 @@ class CreateClimbingSitesTest {
                 wayBoundaryId(5) to
                     listOf(LatLngE7(475010000, -1207000000), LatLngE7(475010000, -1206990000))))
 
-    assertThat(sites.map { it.name }).containsExactly("A", "Crag", "Area")
-    val polygon = decode(sites.single { it.name == "Area" })
+    assertThat(sites.map { it.names["name"] }).containsExactly("A", "Crag", "Area")
+    val polygon = decode(sites.single { it.names["name"] == "Area" })
     for (vertex in
         listOf(
             LatLngE7(475000000, -1207000000),
@@ -81,7 +81,7 @@ class CreateClimbingSitesTest {
         ClimbingElement(
             nodeSiteId(1),
             RelationCategory.BOUNDARY_CLIMBING_CRAG.id,
-            "",
+            mapOf(),
             listOf(),
             LatLngE7(475000000, -1207000000),
             RelationSkeleton.getDefaultInstance())
@@ -97,7 +97,7 @@ private fun crag(id: Long, latLng: LatLngE7?): ClimbingElement =
     ClimbingElement(
         id,
         RelationCategory.BOUNDARY_CLIMBING_CRAG.id,
-        "Crag",
+        mapOf("name" to "Crag"),
         listOf(),
         latLng,
         RelationSkeleton.getDefaultInstance())
@@ -106,7 +106,7 @@ private fun route(id: Long, latLng: LatLngE7): ClimbingElement =
     ClimbingElement(
         id,
         RelationCategory.BOUNDARY_CLIMBING.id,
-        "",
+        mapOf(),
         listOf(),
         latLng,
         RelationSkeleton.getDefaultInstance())
@@ -119,7 +119,7 @@ private fun relation(
     ClimbingElement(
         id,
         type.id,
-        name,
+        mapOf("name" to name),
         listOf(),
         null,
         RelationSkeleton.newBuilder().addAllMembers(members).build())

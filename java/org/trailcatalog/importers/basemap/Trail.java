@@ -2,13 +2,14 @@ package org.trailcatalog.importers.basemap;
 
 import com.google.common.geometry.S2Polyline;
 import java.util.List;
+import java.util.Map;
 import org.trailcatalog.importers.pbf.Name;
 
 public record Trail(
     long relationId,
     int type,
-    String name,
-    List<Name> names,
+    Map<String, String> names,
+    List<Name> searchNames,
     long[] paths,
     S2Polyline polyline,
     float downMeters,

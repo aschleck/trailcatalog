@@ -1,9 +1,15 @@
 package org.trailcatalog.importers.pbf;
 
 import java.util.List;
+import java.util.Map;
 import org.trailcatalog.proto.RelationSkeleton;
 
-// Name is the value of the bare name tag and is what we display, while names is every name tag the
-// relation carries, including that one.
+// Names is what we label the relation with, by tag key, see LABEL_KEYS. SearchNames is every name
+// tag it carries, which search matches against.
 public record Relation(
-    long id, int type, String name, List<Name> names, boolean notable, RelationSkeleton skeleton) {}
+    long id,
+    int type,
+    Map<String, String> names,
+    List<Name> searchNames,
+    boolean notable,
+    RelationSkeleton skeleton) {}

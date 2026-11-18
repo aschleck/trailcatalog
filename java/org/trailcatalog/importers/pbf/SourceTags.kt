@@ -1,7 +1,7 @@
 package org.trailcatalog.importers.pbf
 
+import com.fasterxml.jackson.core.JsonFactory
 import com.google.common.reflect.TypeToken
-import com.google.protobuf.ByteString
 import crosby.binary.Osmformat
 import crosby.binary.Osmformat.PrimitiveBlock
 import crosby.binary.Osmformat.StringTable
@@ -11,6 +11,7 @@ import org.trailcatalog.models.PointCategory
 import org.trailcatalog.models.RelationCategory
 import org.trailcatalog.models.SourceType
 import org.trailcatalog.models.WayCategory
+import java.io.StringWriter
 
 /** The tags of one element as a JSON object, and its version when the file carries one. */
 data class SourceTags(val type: SourceType, val id: Long, val version: Int?, val tagsJson: String)
@@ -52,30 +53,18 @@ fun relationSourceTags(relation: Osmformat.Relation, stringTable: StringTable): 
   return SourceTags(SourceType.RELATION, relation.id, version, json)
 }
 
+private val JSON_FACTORY = JsonFactory()
+
 private fun tagsToJson(
     count: Int, keyAt: (Int) -> Int, valueAt: (Int) -> Int, stringTable: StringTable): String {
-  val json = StringBuilder("{")
-  for (i in 0 until count) {
-    if (i > 0) {
-      json.append(',')
+  val json = StringWriter()
+  JSON_FACTORY.createGenerator(json).use { generator ->
+    generator.writeStartObject()
+    for (i in 0 until count) {
+      generator.writeStringField(
+          stringTable.getS(keyAt(i)).toStringUtf8(), stringTable.getS(valueAt(i)).toStringUtf8())
     }
-    appendJsonString(stringTable.getS(keyAt(i)), json)
-    json.append(':')
-    appendJsonString(stringTable.getS(valueAt(i)), json)
+    generator.writeEndObject()
   }
-  return json.append('}').toString()
-}
-
-// https://www.rfc-editor.org/rfc/rfc8259#section-7
-private fun appendJsonString(bytes: ByteString, json: StringBuilder) {
-  json.append('"')
-  for (c in bytes.toStringUtf8()) {
-    when {
-      c == '"' -> json.append("\\\"")
-      c == '\\' -> json.append("\\\\")
-      c < ' ' -> json.append("\\u%04x".format(c.code))
-      else -> json.append(c)
-    }
-  }
-  json.append('"')
+  return json.toString()
 }

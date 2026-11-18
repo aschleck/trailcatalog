@@ -6,8 +6,10 @@ import com.google.common.geometry.S2Polyline
 import com.google.common.reflect.TypeToken
 import org.trailcatalog.importers.pbf.LatLngE7
 import org.trailcatalog.importers.pbf.readNames
+import org.trailcatalog.importers.pbf.readSearchNames
 import org.trailcatalog.importers.pbf.registerPbfSerializers
 import org.trailcatalog.importers.pbf.writeNames
+import org.trailcatalog.importers.pbf.writeSearchNames
 import org.trailcatalog.importers.pipeline.collections.Serializer
 import org.trailcatalog.importers.pipeline.collections.registerSerializer
 import org.trailcatalog.common.EncodedInputStream
@@ -21,25 +23,21 @@ fun registerBaseMapSerializers() {
       val id = from.readLong()
       val type = from.readInt()
       val cell = from.readLong()
-      val name = ByteArray(from.readVarInt()).also {
-        from.read(it)
-      }.decodeToString()
       val names = readNames(from)
+      val searchNames = readSearchNames(from)
       val polygon = ByteArray(from.readVarInt()).also {
         from.read(it)
       }
       val areaMeters2 = from.readDouble()
-      return Boundary(id, type, cell, name, names, polygon, areaMeters2)
+      return Boundary(id, type, cell, names, searchNames, polygon, areaMeters2)
     }
 
     override fun write(v: Boundary, to: EncodedOutputStream) {
       to.writeLong(v.id)
       to.writeInt(v.type)
       to.writeLong(v.cell)
-      val name = v.name.encodeToByteArray()
-      to.writeVarInt(name.size)
-      to.write(name)
       writeNames(v.names, to)
+      writeSearchNames(v.searchNames, to)
       to.writeVarInt(v.s2Polygon.size)
       to.write(v.s2Polygon)
       to.writeDouble(v.areaMeters2)
@@ -76,10 +74,8 @@ fun registerBaseMapSerializers() {
     override fun read(from: EncodedInputStream): Trail {
       val id = from.readLong()
       val type = from.readInt()
-      val name = ByteArray(from.readVarInt()).also {
-        from.read(it)
-      }.decodeToString()
       val names = readNames(from)
+      val searchNames = readSearchNames(from)
       val paths = LongArray(from.readVarInt()).also { array ->
         for (i in 0 until array.size) {
           array[i] = from.readLong()
@@ -96,16 +92,23 @@ fun registerBaseMapSerializers() {
       val lengthMeters = from.readFloat()
       val validGeometry = from.readBoolean()
       return Trail(
-          id, type, name, names, paths, polyline, downMeters, upMeters, lengthMeters, validGeometry)
+          id,
+          type,
+          names,
+          searchNames,
+          paths,
+          polyline,
+          downMeters,
+          upMeters,
+          lengthMeters,
+          validGeometry)
     }
 
     override fun write(v: Trail, to: EncodedOutputStream) {
       to.writeLong(v.relationId)
       to.writeInt(v.type)
-      val name = v.name.encodeToByteArray()
-      to.writeVarInt(name.size)
-      to.write(name)
       writeNames(v.names, to)
+      writeSearchNames(v.searchNames, to)
       to.writeVarInt(v.paths.size)
       v.paths.forEach { to.writeLong(it) }
       to.writeVarInt(v.polyline.numVertices())

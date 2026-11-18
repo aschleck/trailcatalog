@@ -15,7 +15,7 @@ class DumpBoundaries(private val epoch: Int, private val hikari: HikariDataSourc
     input.use {
       val stream =
           StringifyingInputStream(input) { boundary, csv ->
-            // id,epoch,type,cell,name,s2_polygon,source_relation,area_meters2
+            // id,epoch,type,cell,s2_polygon,source_relation,area_meters2,names
             csv.append(boundary.id)
             csv.append(",")
             csv.append(epoch)
@@ -24,13 +24,13 @@ class DumpBoundaries(private val epoch: Int, private val hikari: HikariDataSourc
             csv.append(",")
             csv.append(boundary.cell)
             csv.append(",")
-            csv.append(StringEscapeUtils.escapeCsv(boundary.name))
-            csv.append(",")
             appendByteArray(boundary.s2Polygon, csv)
             csv.append(",")
             csv.append(boundary.id)
             csv.append(",")
             csv.append(boundary.areaMeters2)
+            csv.append(",")
+            csv.append(StringEscapeUtils.escapeCsv(JSON.writeValueAsString(boundary.names)))
             csv.append("\n")
           }
       copyStreamToPg("boundaries", stream, hikari)

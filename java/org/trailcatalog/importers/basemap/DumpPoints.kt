@@ -28,7 +28,7 @@ class DumpPoints(private val epoch: Int, private val hikari: HikariDataSource)
                 .put(point.latLng.lng)
             buffer.limit(4 * markerAsInts.position()) // ? can we do this better?
 
-            // id,epoch,type,cell,name,marker_degrees_e7,notable,rank
+            // id,epoch,type,cell,marker_degrees_e7,notable,rank,names
             csv.append(point.id)
             csv.append(",")
             csv.append(epoch)
@@ -37,18 +37,14 @@ class DumpPoints(private val epoch: Int, private val hikari: HikariDataSource)
             csv.append(",")
             csv.append(latLngToCell(point.latLng.toS2LatLng()).id())
             csv.append(",")
-            if (point.name == null) {
-              csv.append("NULL")
-            } else {
-              csv.append(StringEscapeUtils.escapeCsv(point.name))
-            }
-            csv.append(",")
             appendByteBuffer(buffer, csv)
             buffer.clear()
             csv.append(",")
             csv.append(if (point.notable) "t" else "f")
             csv.append(",")
             csv.append(point.rank ?: "NULL")
+            csv.append(",")
+            csv.append(StringEscapeUtils.escapeCsv(JSON.writeValueAsString(point.names)))
             csv.append("\n")
           }
       copyStreamToPg("points", stream, hikari)

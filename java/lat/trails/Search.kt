@@ -93,7 +93,7 @@ private fun searchBoundaries(query: String, connection: Connection, epoch: Int):
   connection
       .prepareStatement(
           """
-          SELECT b.id, b.name, b.type, b.cell, nm.name, nm.score - $BOUNDARY_AREA_BONUS
+          SELECT b.id, b.names->>'name', b.type, b.cell, nm.name, nm.score - $BOUNDARY_AREA_BONUS
           FROM (${bestNames("boundary_names", 0.8)}) nm
           JOIN boundaries b ON b.id = nm.id AND b.epoch = ?
           ORDER BY 6
@@ -127,7 +127,14 @@ private fun searchTrails(query: String, connection: Connection, epoch: Int): Lis
   connection
       .prepareStatement(
           """
-          SELECT t.id, t.name, t.type, t.bound_degrees_e7, t.marker_degrees_e7, nm.name, nm.score
+          SELECT
+            t.id,
+            t.names->>'name',
+            t.type,
+            t.bound_degrees_e7,
+            t.marker_degrees_e7,
+            nm.name,
+            nm.score
           FROM (${bestNames("trail_names", 0.7)}) nm
           JOIN trails t ON t.id = nm.id AND t.epoch = ?
           ORDER BY 7
@@ -184,7 +191,7 @@ private fun searchPoints(
           """
           SELECT
             p.id,
-            p.name,
+            p.names->>'name',
             p.type,
             p.marker_degrees_e7,
             nm.name,
@@ -320,7 +327,7 @@ private fun fillWithin(ranked: List<Candidate>, connection: Connection, epoch: I
     connection
         .prepareStatement(
             """
-            SELECT x.$child, b.name
+            SELECT x.$child, b.names->>'name'
             FROM $name x
             JOIN boundaries b ON b.id = x.$parent AND b.epoch = x.epoch
             WHERE x.$child = ANY(?) AND x.epoch = ? AND NOT b.type = ANY(?)
